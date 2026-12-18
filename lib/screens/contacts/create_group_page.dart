@@ -454,127 +454,142 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
                 ),
               ),
               const SizedBox(height: 8),
-              if (count == null) ...[
-                const PeopleSkeletonList(circularTrailing: true),
-              ] else if (count == 0) ...[
-                const SizedBox(height: 80),
-                Center(
-                  child: Icon(
-                    Icons.person_search_outlined,
-                    size: 46,
-                    color: c.textSecondary.withValues(alpha: 0.75),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'No users found',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.josefinSans(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
-                    color: c.textPrimary,
-                  ),
-                ),
-              ] else
-                Material(
-                  color: c.surface,
-                  borderRadius: BorderRadius.circular(16),
-                  clipBehavior: Clip.antiAlias,
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: users.length,
-                    separatorBuilder: (_, __) => Divider(
-                      height: 1,
-                      thickness: 0.7,
-                      indent: 72,
-                      color: c.divider,
-                    ),
-                    itemBuilder: (_, index) {
-                      final user = Map<String, dynamic>.from(
-                        users[index] as Map,
-                      );
-                      final uid = user['user_id']?.toString() ?? '';
-                      final name = user['name']?.toString() ?? 'User';
-                      final pic = user['profile_pic']?.toString() ??
-                          AppConstants.defaultAvatarUrl;
-                      final isSelected = _selectedUsers.contains(uid);
-
-                      return InkWell(
-                        onTap: () => _toggleUser(uid, name),
-                        splashColor: kPrimaryVariant.withValues(alpha: 0.12),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 11,
-                          ),
-                          child: Row(
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                switchInCurve: Curves.easeOutCubic,
+                child: count == null
+                    ? const PeopleSkeletonList(
+                        key: ValueKey('cg_loading'),
+                        circularTrailing: true,
+                      )
+                    : count == 0
+                        ? Column(
+                            key: const ValueKey('cg_empty'),
                             children: [
-                              UserAvatar(
-                                imageUrl: pic,
-                                size: 46,
-                                borderRadius: 14,
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: GoogleFonts.josefinSans(
-                                        fontWeight: FontWeight.w500,
-                                        fontSize: 15,
-                                        color: c.textPrimary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      uid,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: GoogleFonts.josefinSans(
-                                        color: c.textSecondary,
-                                        fontSize: 12.5,
-                                      ),
-                                    ),
-                                  ],
+                              const SizedBox(height: 80),
+                              Center(
+                                child: Icon(
+                                  Icons.person_search_outlined,
+                                  size: 46,
+                                  color: c.textSecondary.withValues(alpha: 0.75),
                                 ),
                               ),
-                              const SizedBox(width: 10),
-                              AnimatedContainer(
-                                duration: const Duration(milliseconds: 160),
-                                width: 24,
-                                height: 24,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: isSelected
-                                      ? kPrimaryVariant
-                                      : Colors.transparent,
-                                  border: Border.all(
-                                    color: isSelected
-                                        ? kPrimaryVariant
-                                        : c.border,
-                                    width: 1.6,
-                                  ),
+                              const SizedBox(height: 12),
+                              Text(
+                                'No users found',
+                                textAlign: TextAlign.center,
+                                style: GoogleFonts.josefinSans(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w500,
+                                  color: c.textPrimary,
                                 ),
-                                child: isSelected
-                                    ? const Icon(
-                                        Icons.check_rounded,
-                                        size: 15,
-                                        color: Colors.white,
-                                      )
-                                    : null,
                               ),
                             ],
+                          )
+                        : Material(
+                            key: const ValueKey('cg_list'),
+                            color: c.surface,
+                            borderRadius: BorderRadius.circular(16),
+                            clipBehavior: Clip.antiAlias,
+                            child: ListView.separated(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              itemCount: users.length,
+                              separatorBuilder: (_, __) => Divider(
+                                height: 1,
+                                thickness: 0.7,
+                                indent: 72,
+                                color: c.divider,
+                              ),
+                              itemBuilder: (_, index) {
+                                final user = Map<String, dynamic>.from(
+                                  users[index] as Map,
+                                );
+                                final uid = user['user_id']?.toString() ?? '';
+                                final name = user['name']?.toString() ?? 'User';
+                                final pic = user['profile_pic']?.toString() ??
+                                    AppConstants.defaultAvatarUrl;
+                                final isSelected = _selectedUsers.contains(uid);
+
+                                return InkWell(
+                                  onTap: () => _toggleUser(uid, name),
+                                  splashColor:
+                                      kPrimaryVariant.withValues(alpha: 0.12),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 11,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        UserAvatar(
+                                          imageUrl: pic,
+                                          size: 46,
+                                          borderRadius: 14,
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                name,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: GoogleFonts.josefinSans(
+                                                  fontWeight: FontWeight.w500,
+                                                  fontSize: 15,
+                                                  color: c.textPrimary,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                uid,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: GoogleFonts.josefinSans(
+                                                  color: c.textSecondary,
+                                                  fontSize: 12.5,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        AnimatedContainer(
+                                          duration:
+                                              const Duration(milliseconds: 160),
+                                          width: 24,
+                                          height: 24,
+                                          decoration: BoxDecoration(
+                                            shape: BoxShape.circle,
+                                            color: isSelected
+                                                ? kPrimaryVariant
+                                                : Colors.transparent,
+                                            border: Border.all(
+                                              color: isSelected
+                                                  ? kPrimaryVariant
+                                                  : c.border,
+                                              width: 1.6,
+                                            ),
+                                          ),
+                                          child: isSelected
+                                              ? const Icon(
+                                                  Icons.check_rounded,
+                                                  size: 15,
+                                                  color: Colors.white,
+                                                )
+                                              : null,
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
                           ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
+              ),
             ],
           ),
         ),

@@ -528,23 +528,30 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
             elevation: 10,
             color: kAccentVariant,
             onRefresh: _onRefresh,
-            child: count == null
-                ? ListView(
-                    physics: const BouncingScrollPhysics(
-                      parent: AlwaysScrollableScrollPhysics(),
-                    ),
-                    children: [
-                      const SizedBox(height: 260),
-                      Center(
-                        child: Lottie.asset('assets/lotties/Sandy_Loading.json'),
+            child: AnimatedSwitcher(
+              duration: const Duration(milliseconds: 220),
+              switchInCurve: Curves.easeOutCubic,
+              child: count == null
+                  ? ListView(
+                      key: const ValueKey('home_loading'),
+                      physics: const BouncingScrollPhysics(
+                        parent: AlwaysScrollableScrollPhysics(),
                       ),
-                    ],
-                  )
-                : (count == 0 || list is! List || list.isEmpty)
-                    ? ListView(
-                        physics: const BouncingScrollPhysics(
-                          parent: AlwaysScrollableScrollPhysics(),
+                      children: [
+                        const SizedBox(height: 260),
+                        Center(
+                          child: Lottie.asset(
+                            'assets/lotties/Sandy_Loading.json',
+                          ),
                         ),
+                      ],
+                    )
+                  : (count == 0 || list is! List || list.isEmpty)
+                      ? ListView(
+                          key: const ValueKey('home_empty'),
+                          physics: const BouncingScrollPhysics(
+                            parent: AlwaysScrollableScrollPhysics(),
+                          ),
                         children: [
                           const SizedBox(height: 180),
                           Center(
@@ -888,6 +895,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                           );
                         },
                       ),
+            ),
           );
         },
       ),

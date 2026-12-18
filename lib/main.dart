@@ -170,6 +170,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           navigatorKey: navigatorKey,
           debugShowCheckedModeBanner: false,
           themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+          themeAnimationDuration: const Duration(milliseconds: 280),
+          themeAnimationCurve: Curves.easeOutCubic,
           theme: ThemeData.light().copyWith(
             scaffoldBackgroundColor: const Color(0xFFEEF3FA),
             appBarTheme: const AppBarTheme(

@@ -11,6 +11,7 @@ import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
 import 'package:aera/core/utils/message_parser.dart';
 import 'package:aera/screens/contacts/group_info_page.dart';
+import 'package:aera/widgets/chat/chat_date_separator.dart';
 import 'package:aera/widgets/chat/chat_input_bar.dart';
 import 'package:aera/widgets/chat/message_bubble.dart';
 import 'package:aera/widgets/chat/typing_indicator.dart';
@@ -34,6 +35,7 @@ class GroupChatPage extends StatefulWidget {
 class _GroupChatPageState extends State<GroupChatPage>
     with WidgetsBindingObserver {
   final TextEditingController _msgController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
   late final String _myEmail;
   late final String _myName;
 
@@ -46,6 +48,7 @@ class _GroupChatPageState extends State<GroupChatPage>
   String _groupName = 'Group';
   int _memberCount = 0;
   bool _otherUserTyping = false;
+  bool _showScrollToBottom = false;
   File? _selectedImage;
   int? _replyIndex;
   String _draftText = '';
@@ -55,6 +58,7 @@ class _GroupChatPageState extends State<GroupChatPage>
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _scrollController.addListener(_handleScroll);
     _myEmail = AuthService.instance.currentEmail ?? '';
     _myName = AuthService.instance.currentDisplayName;
 
@@ -392,9 +396,28 @@ class _GroupChatPageState extends State<GroupChatPage>
     _fcmSub?.cancel();
     _messageChannel?.unsubscribe();
     _typingChannel?.unsubscribe();
+    _scrollController.removeListener(_handleScroll);
+    _scrollController.dispose();
     _msgController.dispose();
     chatApi.setTypingStatus(widget.chatId, false);
     super.dispose();
+  }
+
+  void _handleScroll() {
+    if (!_scrollController.hasClients) return;
+    final shouldShow = _scrollController.offset > 280;
+    if (shouldShow != _showScrollToBottom && mounted) {
+      setState(() => _showScrollToBottom = shouldShow);
+    }
+  }
+
+  void _scrollToBottom() {
+    if (!_scrollController.hasClients) return;
+    _scrollController.animateTo(
+      0,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
   }
 
   @override
@@ -647,49 +670,141 @@ class _GroupChatPageState extends State<GroupChatPage>
                   children: [
                     const SizedBox(height: 12),
                     Expanded(
-                      child: ListView.builder(
-                        reverse: true,
-                        physics: const BouncingScrollPhysics(
-                          parent: AlwaysScrollableScrollPhysics(),
-                        ),
-                        itemCount: messages.length,
-                        itemBuilder: (_, index) {
-                          final realIndex = (messages.length - 1) - index;
-                          final msg = messages[realIndex];
-                          if ((msg['msg']?.toString() ?? '').isEmpty) {
-                            return const SizedBox.shrink();
-                          }
+                      child: messages.isEmpty
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 32,
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.group_outlined,
+                                      size: 42,
+                                      color: c.textSecondary
+                                          .withValues(alpha: 0.6),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      'No messages yet',
+                                      style: GoogleFonts.josefinSans(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w500,
+                                        color: c.textPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Start the conversation in $_groupName',
+                                      textAlign: TextAlign.center,
+                                      style: GoogleFonts.josefinSans(
+                                        fontSize: 13,
+                                        color: c.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                          : ListView.builder(
+                              controller: _scrollController,
+                              reverse: true,
+                              padding: const EdgeInsets.only(bottom: 8),
+                              physics: const BouncingScrollPhysics(
+                                parent: AlwaysScrollableScrollPhysics(),
+                              ),
+                              itemCount: messages.length,
+                              itemBuilder: (_, index) {
+                                final realIndex =
+                                    (messages.length - 1) - index;
+                                final msg = messages[realIndex];
+                                if ((msg['msg']?.toString() ?? '').isEmpty) {
+                                  return const SizedBox.shrink();
+                                }
 
-                          return MessageTile(
-                            message: msg,
-                            realIndex: realIndex,
-                            onReply: () {
-                              HapticFeedback.heavyImpact();
-                              setState(() => _replyIndex = realIndex);
-                            },
-                            child: MessageBubble(
-                              message: msg,
-                              currentUserName: _myName,
-                              isGroup: true,
-                              showSeenIndicator: false,
-                              onReply: () =>
-                                  setState(() => _replyIndex = realIndex),
-                              onDeleteForEveryone: () =>
-                                  _deleteMessage(msg['conversation_id']),
-                              onDeleteForMe: () =>
-                                  _deleteMessageForMe(msg['conversation_id']),
-                              onSaveImage: (url) async {
-                                await MediaService.instance
-                                    .saveImageToGallery(url);
+                                final dateLabel =
+                                    ChatDateSeparator.labelForIndex(
+                                  messages,
+                                  realIndex,
+                                );
+
+                                return Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (dateLabel != null)
+                                      ChatDateSeparator(dateLabel: dateLabel),
+                                    MessageTile(
+                                      message: msg,
+                                      realIndex: realIndex,
+                                      onReply: () {
+                                        HapticFeedback.heavyImpact();
+                                        setState(() => _replyIndex = realIndex);
+                                      },
+                                      child: MessageBubble(
+                                        message: msg,
+                                        currentUserName: _myName,
+                                        isGroup: true,
+                                        showSeenIndicator: false,
+                                        onReply: () => setState(
+                                          () => _replyIndex = realIndex,
+                                        ),
+                                        onDeleteForEveryone: () =>
+                                            _deleteMessage(
+                                          msg['conversation_id'],
+                                        ),
+                                        onDeleteForMe: () =>
+                                            _deleteMessageForMe(
+                                          msg['conversation_id'],
+                                        ),
+                                        onSaveImage: (url) async {
+                                          await MediaService.instance
+                                              .saveImageToGallery(url);
+                                        },
+                                      ),
+                                    ),
+                                  ],
+                                );
                               },
                             ),
-                          );
-                        },
-                      ),
                     ),
                     TypingIndicator(isTyping: _otherUserTyping),
                     const SizedBox(height: 69),
                   ],
+                ),
+                Positioned(
+                  bottom: 80,
+                  right: 14,
+                  child: IgnorePointer(
+                    ignoring: !_showScrollToBottom,
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 180),
+                      opacity: _showScrollToBottom ? 1.0 : 0.0,
+                      child: AnimatedScale(
+                        duration: const Duration(milliseconds: 180),
+                        scale: _showScrollToBottom ? 1.0 : 0.85,
+                        child: Material(
+                          color: c.surface,
+                          shape: CircleBorder(
+                            side: BorderSide(color: c.border),
+                          ),
+                          elevation: 4,
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: _scrollToBottom,
+                            child: Padding(
+                              padding: const EdgeInsets.all(9),
+                              child: Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 22,
+                                color: c.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
                 Positioned(
                   bottom: 69,

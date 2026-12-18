@@ -7,6 +7,7 @@ import 'package:aera/core/services/sound_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
 import 'package:aera/core/utils/message_parser.dart';
+import 'package:aera/widgets/chat/chat_date_separator.dart';
 import 'package:aera/widgets/chat/chat_input_bar.dart';
 import 'package:aera/widgets/chat/message_bubble.dart';
 import 'package:aera/widgets/chat/typing_indicator.dart';
@@ -487,48 +488,17 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
                                   return const SizedBox.shrink();
                                 }
 
-                                final currentDate = MessageParser.formatDate(
-                                  msg['timestamp'] ?? msg['created_at'],
+                                final dateLabel =
+                                    ChatDateSeparator.labelForIndex(
+                                  messages,
+                                  realIndex,
                                 );
-                                final prevDate = realIndex > 0
-                                    ? MessageParser.formatDate(
-                                        messages[realIndex - 1]['timestamp'] ??
-                                            messages[realIndex - 1]
-                                                ['created_at'],
-                                      )
-                                    : '';
-                                final showDateHeader = currentDate.isNotEmpty &&
-                                    currentDate != prevDate;
 
                                 return Column(
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
-                                    if (showDateHeader)
-                                      Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 10,
-                                        ),
-                                        child: Container(
-                                          padding: const EdgeInsets.symmetric(
-                                            horizontal: 12,
-                                            vertical: 4,
-                                          ),
-                                          decoration: BoxDecoration(
-                                            color: c.surface,
-                                            borderRadius:
-                                                BorderRadius.circular(12),
-                                            border:
-                                                Border.all(color: c.border),
-                                          ),
-                                          child: Text(
-                                            currentDate,
-                                            style: GoogleFonts.spaceGrotesk(
-                                              fontSize: 11,
-                                              color: c.textSecondary,
-                                            ),
-                                          ),
-                                        ),
-                                      ),
+                                    if (dateLabel != null)
+                                      ChatDateSeparator(dateLabel: dateLabel),
                                     MessageTile(
                                       message: msg,
                                       realIndex: realIndex,

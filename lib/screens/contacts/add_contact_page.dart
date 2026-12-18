@@ -311,135 +311,148 @@ class _AddContactPageState extends State<AddContactPage> {
                 ),
               ),
               const SizedBox(height: 8),
-              if (count == null) ...[
-                const PeopleSkeletonList(),
-              ] else if (count == 0) ...[
-                const SizedBox(height: 80),
-                Center(
-                  child: Icon(
-                    Icons.person_search_outlined,
-                    size: 46,
-                    color: c.textSecondary.withValues(alpha: 0.75),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  'No users found',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.josefinSans(
-                    fontSize: 16,
-                    fontWeight: FontWeight.w500,
-                    color: c.textPrimary,
-                  ),
-                ),
-                const SizedBox(height: 4),
-                Text(
-                  'Try searching a different name or email',
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.josefinSans(
-                    fontSize: 13,
-                    color: c.textSecondary,
-                  ),
-                ),
-              ] else
-                Material(
-                  color: c.surface,
-                  borderRadius: BorderRadius.circular(16),
-                  clipBehavior: Clip.antiAlias,
-                  child: ListView.separated(
-                    shrinkWrap: true,
-                    physics: const NeverScrollableScrollPhysics(),
-                    itemCount: users.length,
-                    separatorBuilder: (_, __) => Divider(
-                      height: 1,
-                      thickness: 0.7,
-                      indent: 72,
-                      color: c.divider,
-                    ),
-                    itemBuilder: (_, index) {
-                      final user = Map<String, dynamic>.from(
-                        users[index] as Map,
-                      );
-                      final pic = user['profile_pic']?.toString() ??
-                          AppConstants.defaultAvatarUrl;
-                      final name = user['name']?.toString() ?? 'User';
-                      final uid = user['user_id']?.toString() ?? '';
-                      final alreadyAdded =
-                          AppState.instance.findContactById(uid) != null;
-
-                      return InkWell(
-                        onTap: () => _addUserContact(user),
-                        splashColor: kPrimaryVariant.withValues(alpha: 0.12),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                            vertical: 11,
-                          ),
-                          child: Row(
+              AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                switchInCurve: Curves.easeOutCubic,
+                child: count == null
+                    ? const PeopleSkeletonList(key: ValueKey('add_loading'))
+                    : count == 0
+                        ? Column(
+                            key: const ValueKey('add_empty'),
                             children: [
-                              UserAvatar(
-                                imageUrl: pic,
-                                size: 46,
-                                borderRadius: 14,
-                              ),
-                              const SizedBox(width: 12),
-                              Expanded(
-                                child: Column(
-                                  crossAxisAlignment: CrossAxisAlignment.start,
-                                  children: [
-                                    Text(
-                                      name,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: GoogleFonts.josefinSans(
-                                        fontWeight: FontWeight.w500,
-                                        fontSize: 15,
-                                        color: c.textPrimary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 2),
-                                    Text(
-                                      uid,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: GoogleFonts.josefinSans(
-                                        color: c.textSecondary,
-                                        fontSize: 12.5,
-                                      ),
-                                    ),
-                                  ],
+                              const SizedBox(height: 80),
+                              Center(
+                                child: Icon(
+                                  Icons.person_search_outlined,
+                                  size: 46,
+                                  color: c.textSecondary.withValues(alpha: 0.75),
                                 ),
                               ),
-                              const SizedBox(width: 10),
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 6,
+                              const SizedBox(height: 12),
+                              Text(
+                                'No users found',
+                                textAlign: TextAlign.center,
+                                style: GoogleFonts.josefinSans(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w500,
+                                  color: c.textPrimary,
                                 ),
-                                decoration: BoxDecoration(
-                                  color: alreadyAdded
-                                      ? c.inputBg
-                                      : kPrimaryVariant,
-                                  borderRadius: BorderRadius.circular(18),
-                                ),
-                                child: Text(
-                                  alreadyAdded ? 'Added' : 'Add',
-                                  style: GoogleFonts.josefinSans(
-                                    fontSize: 12.5,
-                                    fontWeight: FontWeight.w500,
-                                    color: alreadyAdded
-                                        ? c.textSecondary
-                                        : Colors.white,
-                                  ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                'Try searching a different name or email',
+                                textAlign: TextAlign.center,
+                                style: GoogleFonts.josefinSans(
+                                  fontSize: 13,
+                                  color: c.textSecondary,
                                 ),
                               ),
                             ],
+                          )
+                        : Material(
+                            key: const ValueKey('add_list'),
+                            color: c.surface,
+                            borderRadius: BorderRadius.circular(16),
+                            clipBehavior: Clip.antiAlias,
+                            child: ListView.separated(
+                              shrinkWrap: true,
+                              physics: const NeverScrollableScrollPhysics(),
+                              itemCount: users.length,
+                              separatorBuilder: (_, __) => Divider(
+                                height: 1,
+                                thickness: 0.7,
+                                indent: 72,
+                                color: c.divider,
+                              ),
+                              itemBuilder: (_, index) {
+                                final user = Map<String, dynamic>.from(
+                                  users[index] as Map,
+                                );
+                                final pic = user['profile_pic']?.toString() ??
+                                    AppConstants.defaultAvatarUrl;
+                                final name = user['name']?.toString() ?? 'User';
+                                final uid = user['user_id']?.toString() ?? '';
+                                final alreadyAdded =
+                                    AppState.instance.findContactById(uid) !=
+                                        null;
+
+                                return InkWell(
+                                  onTap: () => _addUserContact(user),
+                                  splashColor:
+                                      kPrimaryVariant.withValues(alpha: 0.12),
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 14,
+                                      vertical: 11,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        UserAvatar(
+                                          imageUrl: pic,
+                                          size: 46,
+                                          borderRadius: 14,
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                name,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: GoogleFonts.josefinSans(
+                                                  fontWeight: FontWeight.w500,
+                                                  fontSize: 15,
+                                                  color: c.textPrimary,
+                                                ),
+                                              ),
+                                              const SizedBox(height: 2),
+                                              Text(
+                                                uid,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: GoogleFonts.josefinSans(
+                                                  color: c.textSecondary,
+                                                  fontSize: 12.5,
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                        ),
+                                        const SizedBox(width: 10),
+                                        Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 6,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: alreadyAdded
+                                                ? c.inputBg
+                                                : kPrimaryVariant,
+                                            borderRadius:
+                                                BorderRadius.circular(18),
+                                          ),
+                                          child: Text(
+                                            alreadyAdded ? 'Added' : 'Add',
+                                            style: GoogleFonts.josefinSans(
+                                              fontSize: 12.5,
+                                              fontWeight: FontWeight.w500,
+                                              color: alreadyAdded
+                                                  ? c.textSecondary
+                                                  : Colors.white,
+                                            ),
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                                );
+                              },
+                            ),
                           ),
-                        ),
-                      );
-                    },
-                  ),
-                ),
+              ),
             ],
           ),
         ),
