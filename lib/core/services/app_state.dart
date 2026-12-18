@@ -1,0 +1,506 @@
+import 'package:aera/core/constants/app_constants.dart';
+import 'package:flutter/foundation.dart';
+import 'package:hive_flutter/hive_flutter.dart';
+
+class AppState {
+  AppState._();
+  static final AppState instance = AppState._();
+
+  final ValueNotifier<Map<String, dynamic>> contacts =
+      ValueNotifier<Map<String, dynamic>>(<String, dynamic>{});
+
+  /// Structure: `{'chats': { chatId: {'chat_id': ..., 'message_count': int, 'messages': List<Map<String, dynamic>>} }}`
+  final ValueNotifier<Map<String, dynamic>> allChats =
+      ValueNotifier<Map<String, dynamic>>(
+        <String, dynamic>{'chats': <String, dynamic>{}},
+      );
+
+  final ValueNotifier<Map<String, dynamic>> allUsers =
+      ValueNotifier<Map<String, dynamic>>(<String, dynamic>{});
+
+  final ValueNotifier<List<String>> apiKeys = ValueNotifier<List<String>>([]);
+
+  final ValueNotifier<Map<String, bool>> onlineUsers =
+      ValueNotifier<Map<String, bool>>({});
+
+  final ValueNotifier<bool> isDark = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> soundEnabled = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> readReceiptsEnabled = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> onlineStatusEnabled = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> typingIndicatorsEnabled = ValueNotifier<bool>(true);
+
+  void loadFromCache() {
+    final themeBox = Hive.box(AppConstants.hiveBoxTheme);
+    isDark.value = (themeBox.get('isDark') as bool?) ?? true;
+    soundEnabled.value = (themeBox.get('soundEnabled') as bool?) ?? true;
+    readReceiptsEnabled.value =
+        (themeBox.get('readReceiptsEnabled') as bool?) ?? true;
+    onlineStatusEnabled.value =
+        (themeBox.get('onlineStatusEnabled') as bool?) ?? true;
+    typingIndicatorsEnabled.value =
+        (themeBox.get('typingIndicatorsEnabled') as bool?) ?? true;
+
+    final apiBox = Hive.box(AppConstants.hiveBoxApiKeys);
+    final rawKeys = apiBox.get('keys');
+    if (rawKeys is List) {
+      apiKeys.value = rawKeys.map((e) => e.toString()).toList();
+    }
+
+    final cacheBox = Hive.box(AppConstants.hiveBoxCache);
+    final rawContacts = cacheBox.get('all_contacts');
+    if (rawContacts is Map) {
+      contacts.value = Map<String, dynamic>.from(rawContacts);
+    }
+
+    final msgBox = Hive.box(AppConstants.hiveBoxMessages);
+    if (msgBox.isNotEmpty) {
+      final rawMap = msgBox.toMap();
+      final chats = <String, dynamic>{};
+      if (rawMap.containsKey('chats') && rawMap['chats'] is Map) {
+        final legacy = rawMap['chats'] as Map;
+        for (final entry in legacy.entries) {
+          if (entry.value is Map) {
+            chats[entry.key.toString()] = _normalizeChatMap(
+              entry.key.toString(),
+              Map<String, dynamic>.from(entry.value as Map),
+            );
+          }
+        }
+      } else {
+        for (final entry in rawMap.entries) {
+          if (entry.value is Map) {
+            chats[entry.key.toString()] = _normalizeChatMap(
+              entry.key.toString(),
+              Map<String, dynamic>.from(entry.value as Map),
+            );
+          }
+        }
+      }
+      allChats.value = {'chats': chats};
+    }
+  }
+
+  Map<String, dynamic> _normalizeChatMap(
+    String chatId,
+    Map<String, dynamic> raw,
+  ) {
+    final rawMsgs = raw['messages'];
+    final messages = rawMsgs is List
+        ? rawMsgs
+              .whereType<Map>()
+              .map((m) => Map<String, dynamic>.from(m))
+              .toList()
+        : <Map<String, dynamic>>[];
+    return {
+      'chat_id': chatId,
+      'message_count': messages.length,
+      'messages': messages,
+    };
+  }
+
+  void setThemeDark(bool dark) {
+    isDark.value = dark;
+    Hive.box(AppConstants.hiveBoxTheme).put('isDark', dark);
+  }
+
+  void toggleTheme() {
+    setThemeDark(!isDark.value);
+  }
+
+  void setSoundEnabled(bool value) {
+    soundEnabled.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('soundEnabled', value);
+  }
+
+  void setReadReceiptsEnabled(bool value) {
+    readReceiptsEnabled.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('readReceiptsEnabled', value);
+  }
+
+  void setOnlineStatusEnabled(bool value) {
+    onlineStatusEnabled.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('onlineStatusEnabled', value);
+  }
+
+  void setTypingIndicatorsEnabled(bool value) {
+    typingIndicatorsEnabled.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('typingIndicatorsEnabled', value);
+  }
+
+  void updateContacts(Map<String, dynamic> data) {
+    contacts.value = data;
+    Hive.box(AppConstants.hiveBoxCache).put('all_contacts', data);
+  }
+
+  /// Merges server-fetched chats with local state without wiping newer local
+  /// or optimistic messages.
+  void mergeAllChats(Map<String, dynamic> formattedChats) {
+    final incomingChats = formattedChats['chats'];
+    if (incomingChats is! Map) return;
+
+    final currentChats = Map<String, dynamic>.from(
+      (allChats.value['chats'] as Map?) ?? {},
+    );
+    final box = Hive.box(AppConstants.hiveBoxMessages);
+
+    for (final entry in incomingChats.entries) {
+      final chatId = entry.key.toString();
+      if (entry.value is! Map) continue;
+      final incomingChat = Map<String, dynamic>.from(entry.value as Map);
+      final merged = _mergeChatMessages(
+        chatId,
+        currentChats[chatId] is Map
+            ? Map<String, dynamic>.from(currentChats[chatId] as Map)
+            : null,
+        incomingChat,
+      );
+      currentChats[chatId] = merged;
+      box.put(chatId, merged);
+    }
+
+    allChats.value = {'chats': currentChats};
+  }
+
+  /// Merges fetched messages for a single chat into local cache without
+  /// clobbering newer realtime or pending optimistic messages.
+  void mergeSingleChat(String chatId, Map<String, dynamic> incomingChat) {
+    final currentChats = Map<String, dynamic>.from(
+      (allChats.value['chats'] as Map?) ?? {},
+    );
+    final existing = currentChats[chatId] is Map
+        ? Map<String, dynamic>.from(currentChats[chatId] as Map)
+        : null;
+    final merged = _mergeChatMessages(chatId, existing, incomingChat);
+    currentChats[chatId] = merged;
+    allChats.value = {'chats': currentChats};
+    Hive.box(AppConstants.hiveBoxMessages).put(chatId, merged);
+  }
+
+  Map<String, dynamic> _mergeChatMessages(
+    String chatId,
+    Map<String, dynamic>? existing,
+    Map<String, dynamic> incoming,
+  ) {
+    final incomingList = (incoming['messages'] as List?)
+            ?.whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .toList() ??
+        <Map<String, dynamic>>[];
+
+    if (existing == null) {
+      return {
+        'chat_id': chatId,
+        'message_count': incomingList.length,
+        'messages': incomingList,
+      };
+    }
+
+    final existingList = (existing['messages'] as List?)
+            ?.whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .toList() ??
+        <Map<String, dynamic>>[];
+
+    final byConvoId = <dynamic, Map<String, dynamic>>{};
+    for (final m in existingList) {
+      final cid = m['conversation_id'];
+      if (cid != null) {
+        byConvoId[cid] = m;
+      }
+    }
+
+    // Server rows update/insert by conversation_id
+    for (final m in incomingList) {
+      final cid = m['conversation_id'];
+      if (cid != null) {
+        byConvoId[cid] = m;
+      }
+    }
+
+    // Preserve any still-pending optimistic ('temp') messages not yet confirmed
+    final pendingTemps = existingList.where((m) {
+      if (m['type'] != 'temp') return false;
+      final msgText = m['msg']?.toString() ?? '';
+      final alreadyConfirmed = incomingList.any(
+        (srv) => srv['user_sent'] == 'yes' && srv['msg']?.toString() == msgText,
+      );
+      return !alreadyConfirmed;
+    }).toList();
+
+    final merged = byConvoId.values.toList()
+      ..sort((a, b) {
+        final t1 = DateTime.tryParse(a['timestamp']?.toString() ?? '');
+        final t2 = DateTime.tryParse(b['timestamp']?.toString() ?? '');
+        if (t1 != null && t2 != null) {
+          final cmp = t1.compareTo(t2);
+          if (cmp != 0) return cmp;
+        }
+        final id1 = (a['conversation_id'] as num?)?.toInt() ?? 0;
+        final id2 = (b['conversation_id'] as num?)?.toInt() ?? 0;
+        return id1.compareTo(id2);
+      });
+
+    merged.addAll(pendingTemps);
+
+    return {
+      'chat_id': chatId,
+      'message_count': merged.length,
+      'messages': merged,
+    };
+  }
+
+  /// Appends a single new message (optimistic or realtime INSERT) to [chatId]
+  /// without overwriting existing messages.
+  void appendMessage(
+    String chatId,
+    Map<String, dynamic> message, {
+    String? replaceLocalId,
+  }) {
+    final currentChats = Map<String, dynamic>.from(
+      (allChats.value['chats'] as Map?) ?? {},
+    );
+    final existing = currentChats[chatId] is Map
+        ? Map<String, dynamic>.from(currentChats[chatId] as Map)
+        : <String, dynamic>{'chat_id': chatId, 'messages': <dynamic>[]};
+
+    final messages = (existing['messages'] as List?)
+            ?.whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .toList() ??
+        <Map<String, dynamic>>[];
+
+    final convoId = message['conversation_id'];
+    if (convoId != null) {
+      final dupIndex = messages.indexWhere(
+        (m) => m['conversation_id'] == convoId,
+      );
+      if (dupIndex != -1) {
+        messages[dupIndex] = message;
+      } else {
+        int tempIndex = -1;
+        if (replaceLocalId != null && replaceLocalId.isNotEmpty) {
+          tempIndex = messages.indexWhere(
+            (m) => m['local_id'] == replaceLocalId,
+          );
+        }
+        if (tempIndex == -1) {
+          tempIndex = messages.indexWhere(
+            (m) =>
+                m['type'] == 'temp' &&
+                m['user_sent'] == 'yes' &&
+                m['msg']?.toString() == message['msg']?.toString(),
+          );
+        }
+        if (tempIndex != -1) {
+          messages[tempIndex] = message;
+        } else {
+          messages.add(message);
+        }
+      }
+    } else {
+      messages.add(message);
+    }
+
+    final updatedChat = {
+      'chat_id': chatId,
+      'message_count': messages.length,
+      'messages': messages,
+    };
+    currentChats[chatId] = updatedChat;
+    allChats.value = {'chats': currentChats};
+    Hive.box(AppConstants.hiveBoxMessages).put(chatId, updatedChat);
+  }
+
+  /// Updates an existing message in-place (e.g. read receipt `msg_seen`).
+  void updateMessage(String chatId, Map<String, dynamic> message) {
+    final convoId = message['conversation_id'];
+    if (convoId == null) return;
+
+    final currentChats = Map<String, dynamic>.from(
+      (allChats.value['chats'] as Map?) ?? {},
+    );
+    final existing = currentChats[chatId];
+    if (existing is! Map) return;
+
+    final messages = (existing['messages'] as List?)
+            ?.whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .toList() ??
+        <Map<String, dynamic>>[];
+
+    final idx = messages.indexWhere((m) => m['conversation_id'] == convoId);
+    if (idx == -1) return;
+
+    messages[idx] = message;
+    final updatedChat = {
+      'chat_id': chatId,
+      'message_count': messages.length,
+      'messages': messages,
+    };
+    currentChats[chatId] = updatedChat;
+    allChats.value = {'chats': currentChats};
+    Hive.box(AppConstants.hiveBoxMessages).put(chatId, updatedChat);
+  }
+
+  /// Removes a single message by [convoId] from [chatId] locally and in Hive.
+  void removeMessage(String chatId, dynamic convoId) {
+    if (convoId == null) return;
+    final currentChats = Map<String, dynamic>.from(
+      (allChats.value['chats'] as Map?) ?? {},
+    );
+    final existing = currentChats[chatId];
+    if (existing is! Map) return;
+
+    final messages = (existing['messages'] as List?)
+            ?.whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .toList() ??
+        <Map<String, dynamic>>[];
+
+    final beforeLen = messages.length;
+    messages.removeWhere((m) => m['conversation_id'] == convoId);
+    if (messages.length == beforeLen) return;
+
+    final updatedChat = {
+      'chat_id': chatId,
+      'message_count': messages.length,
+      'messages': messages,
+    };
+    currentChats[chatId] = updatedChat;
+    allChats.value = {'chats': currentChats};
+    Hive.box(AppConstants.hiveBoxMessages).put(chatId, updatedChat);
+  }
+
+  void clearChatLocally(String chatId) {
+    final currentChats = Map<String, dynamic>.from(
+      (allChats.value['chats'] as Map?) ?? {},
+    );
+    final emptyChat = {
+      'chat_id': chatId,
+      'message_count': 0,
+      'messages': <Map<String, dynamic>>[],
+    };
+    currentChats[chatId] = emptyChat;
+    allChats.value = {'chats': currentChats};
+    Hive.box(AppConstants.hiveBoxMessages).put(chatId, emptyChat);
+    updateContactLastMsgLocally(chatId, '');
+  }
+
+  void updateContactLastMsgLocally(String chatId, String lastMsg) {
+    final list = contacts.value['contacts'];
+    if (list is! List) return;
+    final updated = list.map((item) {
+      if (item is Map && item['chat_id'] == chatId) {
+        final copy = Map<String, dynamic>.from(item);
+        copy['last_msg'] = lastMsg;
+        return copy;
+      }
+      return item;
+    }).toList();
+    updateContacts({'contact_count': updated.length, 'contacts': updated});
+  }
+
+  void removeContactLocally(String chatIdOrId) {
+    final list = contacts.value['contacts'];
+    if (list is! List) return;
+    final updated = list
+        .where((item) =>
+            item is Map &&
+            item['chat_id'] != chatIdOrId &&
+            item['id'] != chatIdOrId)
+        .toList();
+    updateContacts({'contact_count': updated.length, 'contacts': updated});
+    clearChatLocally(chatIdOrId);
+  }
+
+  void markChatSeenLocally(String chatId, String userEmail) {
+    final currentChats = Map<String, dynamic>.from(
+      (allChats.value['chats'] as Map?) ?? {},
+    );
+    final chat = currentChats[chatId];
+    if (chat is Map && chat['messages'] is List) {
+      final msgs = (chat['messages'] as List)
+          .whereType<Map>()
+          .map((m) => Map<String, dynamic>.from(m))
+          .toList();
+      if (msgs.isNotEmpty) {
+        final last = msgs.last;
+        final rawSeen = last['msg_seen'];
+        if (rawSeen is Map) {
+          final seenCopy = Map<String, dynamic>.from(rawSeen);
+          if (seenCopy[userEmail] == false) {
+            seenCopy[userEmail] = true;
+            last['msg_seen'] = seenCopy;
+            final updatedChat = {
+              'chat_id': chatId,
+              'message_count': msgs.length,
+              'messages': msgs,
+            };
+            currentChats[chatId] = updatedChat;
+            allChats.value = {'chats': currentChats};
+            Hive.box(AppConstants.hiveBoxMessages).put(chatId, updatedChat);
+          }
+        }
+      }
+    }
+  }
+
+  List<Map<String, dynamic>> getChatMessages(String chatId) {
+    final chats = allChats.value['chats'];
+    if (chats is! Map) return const [];
+    final chat = chats[chatId];
+    if (chat is! Map) return const [];
+    final msgs = chat['messages'];
+    if (msgs is! List) return const [];
+    return msgs
+        .whereType<Map>()
+        .map((m) => Map<String, dynamic>.from(m))
+        .toList();
+  }
+
+  String? getLastTimestamp(String chatId) {
+    final msgs = getChatMessages(chatId);
+    for (int i = msgs.length - 1; i >= 0; i--) {
+      if (msgs[i]['type'] == 'temp') continue;
+      final ts = msgs[i]['timestamp']?.toString();
+      if (ts != null && ts.isNotEmpty) return ts;
+    }
+    return null;
+  }
+
+  void updateApiKeys(List<String> keys) {
+    apiKeys.value = keys;
+    Hive.box(AppConstants.hiveBoxApiKeys).put('keys', keys);
+  }
+
+  void clearUserSessionCache() {
+    contacts.value = <String, dynamic>{};
+    allChats.value = <String, dynamic>{'chats': <String, dynamic>{}};
+    onlineUsers.value = <String, bool>{};
+    Hive.box(AppConstants.hiveBoxCache).delete('all_contacts');
+    Hive.box(AppConstants.hiveBoxMessages).clear();
+    Hive.box(AppConstants.hiveBoxOutbox).clear();
+  }
+
+  Map<String, dynamic>? findContactById(String id) {
+    final list = contacts.value['contacts'];
+    if (list is! List) return null;
+    for (final item in list) {
+      if (item is Map && (item['id'] == id || item['chat_id'] == id)) {
+        return Map<String, dynamic>.from(item);
+      }
+    }
+    return null;
+  }
+
+  Map<String, dynamic>? findContactByChatId(String chatId) {
+    final list = contacts.value['contacts'];
+    if (list is! List) return null;
+    for (final item in list) {
+      if (item is Map && item['chat_id'] == chatId) {
+        return Map<String, dynamic>.from(item);
+      }
+    }
+    return null;
+  }
+}

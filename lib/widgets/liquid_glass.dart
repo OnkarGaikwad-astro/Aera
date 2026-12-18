@@ -1,4 +1,5 @@
 import 'dart:ui';
+
 import 'package:flutter/material.dart';
 
 class LiquidGlassCard extends StatefulWidget {
@@ -19,7 +20,7 @@ class LiquidGlassCard extends StatefulWidget {
 
 class _LiquidGlassCardState extends State<LiquidGlassCard>
     with SingleTickerProviderStateMixin {
-  late AnimationController _controller;
+  late final AnimationController _controller;
 
   @override
   void initState() {
@@ -40,7 +41,7 @@ class _LiquidGlassCardState extends State<LiquidGlassCard>
   Widget build(BuildContext context) {
     return AnimatedBuilder(
       animation: _controller,
-      builder: (_, __) {
+      builder: (_, _) {
         final t = Curves.easeInOut.transform(_controller.value);
 
         return ClipRRect(
@@ -56,9 +57,9 @@ class _LiquidGlassCardState extends State<LiquidGlassCard>
                   begin: Alignment.topLeft,
                   end: Alignment.bottomRight,
                   colors: [
-                    Colors.white.withOpacity(0.30),
-                    Colors.blue.withOpacity(0.08),
-                    Colors.purple.withOpacity(0.12),
+                    Colors.white.withValues(alpha: 0.30),
+                    Colors.blue.withValues(alpha: 0.08),
+                    Colors.purple.withValues(alpha: 0.12),
                   ],
                   stops: [
                     (t - 0.25).clamp(0.0, 1.0),
@@ -67,19 +68,17 @@ class _LiquidGlassCardState extends State<LiquidGlassCard>
                   ],
                 ),
                 border: Border.all(
-                  color: Colors.white.withOpacity(0.35),
+                  color: Colors.white.withValues(alpha: 0.35),
                   width: 1.2,
                 ),
                 boxShadow: [
-                  // outer depth shadow
                   BoxShadow(
-                    color: Colors.black.withOpacity(0.25),
+                    color: Colors.black.withValues(alpha: 0.25),
                     blurRadius: 18,
                     offset: const Offset(0, 8),
                   ),
-                  // inner glow illusion
                   BoxShadow(
-                    color: Colors.white.withOpacity(0.25),
+                    color: Colors.white.withValues(alpha: 0.25),
                     blurRadius: 6,
                     spreadRadius: -2,
                   ),
@@ -87,19 +86,13 @@ class _LiquidGlassCardState extends State<LiquidGlassCard>
               ),
               child: Stack(
                 children: [
-                  // main content
                   widget.child,
-
-                  // moving reflection stripe
                   Positioned.fill(
                     child: IgnorePointer(
                       child: Opacity(
                         opacity: 0.15,
                         child: Transform.translate(
-                          offset: Offset(
-                            -100 + (200 * t),
-                            0,
-                          ),
+                          offset: Offset(-100 + (200 * t), 0),
                           child: Container(
                             decoration: const BoxDecoration(
                               gradient: LinearGradient(

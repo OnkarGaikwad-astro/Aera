@@ -1,223 +1,207 @@
-import 'dart:convert';
-import 'package:aera/chat_page.dart';
-import 'package:aera/essentials/data.dart';
-import 'package:aera/essentials/functions.dart';
-import 'package:aera/login_page.dart';
-import 'package:firebase_auth/firebase_auth.dart';
-import 'package:flutter/material.dart';
+import 'dart:async';
+
+import 'package:aera/core/constants/app_colors.dart';
+import 'package:aera/core/constants/app_constants.dart';
+import 'package:aera/core/services/app_state.dart';
+import 'package:aera/core/services/auth_service.dart';
+import 'package:aera/core/services/notification_service.dart';
+import 'package:aera/core/services/supabase_chat_api.dart';
+import 'package:aera/core/services/sync_queue_service.dart';
+import 'package:aera/firebase_options.dart';
+import 'package:aera/screens/auth/login_page.dart';
+import 'package:aera/screens/home/home_page.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
-import 'package:flutter_local_notifications/flutter_local_notifications.dart';
-import 'package:hive/hive.dart';
+import 'package:flutter/material.dart';
+import 'package:google_fonts/google_fonts.dart';
 import 'package:hive_flutter/hive_flutter.dart';
-import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
-import 'firebase_options.dart';
-import 'home_page.dart';
 
-final chatApi = SupabaseChatApi(
-                notificationServerUrl: "https://aera-notification.vercel.app/send",
-              );
-
-bool isdark = true;
-final FlutterLocalNotificationsPlugin fln = FlutterLocalNotificationsPlugin();
-final FlutterLocalNotificationsPlugin flutterLocalNotificationsPlugin =
-    FlutterLocalNotificationsPlugin();
-
-
-Future<void> setupNotificationChannel() async {
-  const AndroidNotificationChannel channel = AndroidNotificationChannel(
-    'high_importance_channel',
-    'High Importance Notifications',
-    description: 'This channel is used for urgent notifications.',
-    importance: Importance.high,
-  );
-  await flutterLocalNotificationsPlugin
-      .resolvePlatformSpecificImplementation<
-        AndroidFlutterLocalNotificationsPlugin
-      >()
-      ?.createNotificationChannel(channel);
-}
-
-
-
-
-
-Future<void> _firebaseMessagingBackgroundHandler(RemoteMessage message) async {
-  await Firebase.initializeApp();
-
-  final FlutterLocalNotificationsPlugin flnBg =
-      FlutterLocalNotificationsPlugin();
-
-  const AndroidNotificationDetails androidDetails =
-      AndroidNotificationDetails(
-    'high_importance_channel',
-    'High Importance Notifications',
-    importance: Importance.max,
-    priority: Priority.high,
-  );
-
-  final subtitle = message.data['subtitle'] ?? '';
-
-  await flnBg.show(
-    DateTime.now().millisecondsSinceEpoch ~/ 1000,
-    message.notification?.title,
-    "$subtitle\n${message.notification?.body}",
-    const NotificationDetails(android: androidDetails),
-  );
-}
-
-final GlobalKey<NavigatorState> navigatorKey =
-    GlobalKey<NavigatorState>();
-    
-void handleNotificationNavigation(RemoteMessage message) {
-  final type = message.data['type'];
-
-  if (type == 'chat') {
-    navigatorKey.currentState?.push(
-      MaterialPageRoute(
-        builder: (_) => ChatPage(ID: message.data["send_id"]),
-      ),
-    );
-  }
-}
-
-
-
-
-
-//////  MAIN  //////
 Future<void> main() async {
   WidgetsFlutterBinding.ensureInitialized();
+
   await Supabase.initialize(
-    url: "https://qbppenfcbrszswmfmiop.supabase.co",
-    anonKey: "eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFicHBlbmZjYnJzenN3bWZtaW9wIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjQ1NjYzOTUsImV4cCI6MjA4MDE0MjM5NX0.8AAc948zNLMgESdauFKmLVJvBUHXwHntFRAYRfEdoWw",
+    url: AppConstants.supabaseUrl,
+    publishableKey: AppConstants.supabaseAnonKey,
   );
+
   await Hive.initFlutter();
-  await Hive.openBox('cache');
-  await Hive.openBox('messages');
-  await Hive.openBox('isdark');
-  await Hive.openBox('aurex_api');
+  await Future.wait([
+    Hive.openBox(AppConstants.hiveBoxCache),
+    Hive.openBox(AppConstants.hiveBoxMessages),
+    Hive.openBox(AppConstants.hiveBoxTheme),
+    Hive.openBox(AppConstants.hiveBoxApiKeys),
+    Hive.openBox(AppConstants.hiveBoxOutbox),
+  ]);
+
+  AppState.instance.loadFromCache();
 
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
-  await setupNotificationChannel();
-  FirebaseMessaging.onBackgroundMessage(_firebaseMessagingBackgroundHandler);
-  FirebaseMessaging.instance.getInitialMessage().then((message) {
-    // if (message != null) {
-    //   handleNotificationNavigation(message);
-    // }
-  });
+  await NotificationService.instance.initialize();
 
-  // FirebaseMessaging.onMessageOpenedApp.listen((message) {
-  //   handleNotificationNavigation(message);
-  // });
-  runApp(MyApp());
+  runApp(const MyApp());
 }
 
-final GlobalKey<_MyAppState> appKey = GlobalKey<_MyAppState>();
 class MyApp extends StatefulWidget {
-  MyApp() : super(key: appKey);
+  const MyApp({super.key});
+
   @override
   State<MyApp> createState() => _MyAppState();
 }
 
-class _MyAppState extends State<MyApp> {
-  void toggleTheme() {
-    setState(() {
-      isdark = !isdark;
-      Hive.box('isdark').put("isDark", isdark);
-    });
-  }
+class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
+  StreamSubscription<RemoteMessage>? _fcmSub;
+  StreamSubscription<RemoteMessage>? _fcmOpenedSub;
+  Timer? _presenceHeartbeat;
 
   @override
   void initState() {
     super.initState();
-    user_contacts();
-    chatApi.fetch_api();
-    all_chats_list();
-    chatApi.savefcm();
-    chatApi.subscribe_groups();
-    chatApi.setOnline();
-    isdark = Hive.box("isdark").get("isDark") ?? true;
-    retrive_data();
-    update_last_seen();
-    FirebaseMessaging.instance.requestPermission();
-    // FirebaseMessaging.instance.getToken().then((token) {});
-    FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-      final subtitle = message.data['subtitle'] ?? '';
-      all_chats_list();
-      fln.show(
-     DateTime.now().millisecondsSinceEpoch ~/ 1000,
-    message.notification?.title,
-    "$subtitle\n${message.notification?.body}",
-    const NotificationDetails(
-      android: AndroidNotificationDetails(
-        'high_importance_channel',
-        'High Importance Notifications',
-        importance: Importance.max,
-        priority: Priority.high,
-      ),
-    ),
-  );
-      print("🔔 Foreground message received");
+    WidgetsBinding.instance.addObserver(this);
+    _initApp();
+  }
+
+  Future<void> _initApp() async {
+    await NotificationService.instance.requestPermission();
+
+    final initialMsg = await FirebaseMessaging.instance.getInitialMessage();
+    if (initialMsg != null) {
+      NotificationService.instance.handleNotificationNavigation(initialMsg);
+    }
+
+    _fcmOpenedSub = FirebaseMessaging.onMessageOpenedApp.listen((message) {
+      NotificationService.instance.handleNotificationNavigation(message);
     });
-  }
 
-  //////   message database initialize /////
-  Future<void> all_chats_list() async {
-    final email = FirebaseAuth.instance.currentUser?.email;
-    all_msg_list.value = await chatApi.getAllChatsFormatted(email!);
-    final box = Hive.box('messages');
-    box.putAll(all_msg_list.value);
-    setState(() {});
-  }
+    _fcmSub = FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+      final sendId = message.data['send_id']?.toString();
+      if (sendId != null && sendId.isNotEmpty && !sendId.contains('@')) {
+        chatApi.syncNewMessages(
+          sendId,
+          afterTimestamp: AppState.instance.getLastTimestamp(sendId),
+        );
+      } else {
+        _refreshAllChats();
+      }
+      NotificationService.instance.showForegroundNotification(message);
+    });
 
-  ////// update user last seen /////
-  Future<void> update_last_seen() async {
-    final email = FirebaseAuth.instance.currentUser?.email;
-    await chatApi.updateLastSeen(email!);
-    print("Last_seen_updated_successfully 📖");
-    // print(jsonDecode(response.body));
-    setState(() {});
-  }
+    SyncQueueService.instance.startAutoRetry();
+    _presenceHeartbeat = Timer.periodic(const Duration(seconds: 30), (_) {
+      if (AuthService.instance.isLoggedIn) {
+        chatApi.setOnline();
+      }
+    });
 
-  Future<void> retrive_data() async {
-    if(Hive.box("aurex_api").get("keys")!=null){
-      api_keys.value = Hive.box("aurex_api").get("keys");
+    if (AuthService.instance.isLoggedIn) {
+      final email = AuthService.instance.currentEmail;
+      chatApi.fetchApiKeys();
+      chatApi.saveFcmToken();
+      chatApi.subscribeGroups();
+      chatApi.setOnline();
+      SyncQueueService.instance.flushQueue();
+      if (email != null) {
+        chatApi.updateLastSeen(email);
+        _refreshContacts(email);
+        _refreshAllChats();
+      }
     }
-    
-    final box = Hive.box('cache');
-    if (box.get('all_contacts') != null) {
-      all_contacts.value = Map<String, dynamic>.from(box.get('all_contacts'));
-    }
+  }
 
-    final msgbox = Hive.box('messages');
-    if (msgbox.isNotEmpty) {
-      all_msg_list.value['chats'] = (msgbox.toMap());
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    if (!AuthService.instance.isLoggedIn) return;
+    if (state == AppLifecycleState.resumed) {
+      chatApi.setOnline();
+      SyncQueueService.instance.flushQueue();
+      _refreshAllChats();
+    } else if (state == AppLifecycleState.paused ||
+        state == AppLifecycleState.detached) {
+      chatApi.setOffline();
+      final email = AuthService.instance.currentEmail;
+      if (email != null) {
+        chatApi.updateLastSeen(email);
+      }
     }
   }
 
-  ////////  refresh contacts //////
-  Future<void> user_contacts() async {
-    final email = await FirebaseAuth.instance.currentUser?.email;
-    all_contacts.value = await chatApi.getUserContacts(email!);
-    final box = Hive.box('cache');
-    box.put('all_contacts', all_contacts.value);
-    setState(() {});
+  Future<void> _refreshContacts(String email) async {
+    try {
+      final contacts = await chatApi.getUserContacts(email);
+      AppState.instance.updateContacts(contacts);
+    } catch (_) {}
+  }
+
+  Future<void> _refreshAllChats() async {
+    final email = AuthService.instance.currentEmail;
+    if (email == null) return;
+    try {
+      final chats = await chatApi.getAllChatsFormatted(email);
+      AppState.instance.mergeAllChats(chats);
+    } catch (_) {}
+  }
+
+  @override
+  void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
+    _presenceHeartbeat?.cancel();
+    SyncQueueService.instance.stopAutoRetry();
+    _fcmSub?.cancel();
+    _fcmOpenedSub?.cancel();
+    super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
-    return MaterialApp(
-       navigatorKey: navigatorKey, 
-      debugShowCheckedModeBanner: false,
-      themeMode: isdark ? ThemeMode.dark : ThemeMode.light,
-      theme: ThemeData.light(),
-      darkTheme: ThemeData.dark(),
-      title: 'Aera',
-      home: FirebaseAuth.instance.currentUser != null
-          ? MyHomePage(toggleTheme: toggleTheme)
-          : LoginPage(toggleTheme: toggleTheme),
+    const pageTransitions = PageTransitionsTheme(
+      builders: {
+        TargetPlatform.android: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.iOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.windows: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.macOS: CupertinoPageTransitionsBuilder(),
+        TargetPlatform.linux: CupertinoPageTransitionsBuilder(),
+      },
+    );
+
+    return ValueListenableBuilder<bool>(
+      valueListenable: AppState.instance.isDark,
+      builder: (_, isDark, _) {
+        return MaterialApp(
+          navigatorKey: navigatorKey,
+          debugShowCheckedModeBanner: false,
+          themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
+          theme: ThemeData.light().copyWith(
+            scaffoldBackgroundColor: const Color(0xFFF4F7FB),
+            textTheme: GoogleFonts.outfitTextTheme(ThemeData.light().textTheme),
+            pageTransitionsTheme: pageTransitions,
+            snackBarTheme: SnackBarThemeData(
+              behavior: SnackBarBehavior.floating,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+              ),
+            ),
+          ),
+          darkTheme: ThemeData.dark().copyWith(
+            scaffoldBackgroundColor: kBackground,
+            textTheme: GoogleFonts.outfitTextTheme(ThemeData.dark().textTheme)
+                .apply(bodyColor: kTextPrimary, displayColor: kTextPrimary),
+            pageTransitionsTheme: pageTransitions,
+            snackBarTheme: SnackBarThemeData(
+              behavior: SnackBarBehavior.floating,
+              backgroundColor: kSurface,
+              contentTextStyle: GoogleFonts.outfit(color: kTextPrimary),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(12),
+                side: const BorderSide(color: kInputBorder),
+              ),
+            ),
+          ),
+          title: AppConstants.appName,
+          home: AuthService.instance.isLoggedIn
+              ? MyHomePage(toggleTheme: AppState.instance.toggleTheme)
+              : LoginPage(toggleTheme: AppState.instance.toggleTheme),
+        );
+      },
     );
   }
 }

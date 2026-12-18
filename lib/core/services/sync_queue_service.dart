@@ -1,0 +1,540 @@
+import 'dart:async';
+import 'dart:io';
+
+import 'package:aera/core/constants/app_constants.dart';
+import 'package:aera/core/services/ai_service.dart';
+import 'package:aera/core/services/app_state.dart';
+import 'package:aera/core/services/auth_service.dart';
+import 'package:aera/core/services/media_service.dart';
+import 'package:aera/core/services/sound_service.dart';
+import 'package:aera/core/services/supabase_chat_api.dart';
+import 'package:aera/core/utils/message_parser.dart';
+import 'package:hive_flutter/hive_flutter.dart';
+
+class SyncQueueService {
+  SyncQueueService._();
+  static final SyncQueueService instance = SyncQueueService._();
+
+  bool _isFlushing = false;
+  Timer? _retryTimer;
+
+  Box get _box => Hive.box(AppConstants.hiveBoxOutbox);
+
+  void startAutoRetry() {
+    _retryTimer?.cancel();
+    _retryTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+      if (_box.isNotEmpty) {
+        flushQueue();
+      }
+    });
+  }
+
+  void stopAutoRetry() {
+    _retryTimer?.cancel();
+    _retryTimer = null;
+  }
+
+  int get pendingCount => _box.length;
+
+  Future<void> enqueueDirectMessage({
+    required String chatId,
+    required String senderEmail,
+    required String receiverId,
+    required String msg,
+    required String type,
+    String? aiPrompt,
+    bool useContextSearch = false,
+  }) async {
+    final localId = 'local_${DateTime.now().microsecondsSinceEpoch}';
+    AppState.instance.appendMessage(chatId, {
+      'local_id': localId,
+      'user_sent': 'yes',
+      'type': 'temp',
+      'msg': msg,
+      'timestamp': DateTime.now().toUtc().toIso8601String(),
+    });
+
+    await _box.put(localId, {
+      'kind': 'direct_text',
+      'local_id': localId,
+      'chat_id': chatId,
+      'sender': senderEmail,
+      'receiver': receiverId,
+      'msg': msg,
+      'msg_type': type,
+      'ai_prompt': aiPrompt,
+      'use_context': useContextSearch,
+    });
+
+    unawaited(flushQueue());
+  }
+
+  Future<void> enqueueDirectImage({
+    required String chatId,
+    required String senderEmail,
+    required String receiverId,
+    required String imagePath,
+    required String caption,
+  }) async {
+    final localId = 'local_${DateTime.now().microsecondsSinceEpoch}';
+    final previewMsg = caption.isNotEmpty ? '📷 $caption' : '📷 Image (queued)';
+    AppState.instance.appendMessage(chatId, {
+      'local_id': localId,
+      'user_sent': 'yes',
+      'type': 'temp',
+      'msg': previewMsg,
+      'timestamp': DateTime.now().toUtc().toIso8601String(),
+    });
+
+    await _box.put(localId, {
+      'kind': 'direct_image',
+      'local_id': localId,
+      'chat_id': chatId,
+      'sender': senderEmail,
+      'receiver': receiverId,
+      'image_path': imagePath,
+      'caption': caption,
+    });
+
+    unawaited(flushQueue());
+  }
+
+  Future<void> enqueueGroupMessage({
+    required String chatId,
+    required String senderEmail,
+    required String groupName,
+    required String msg,
+    required String type,
+    String? aiPrompt,
+  }) async {
+    final localId = 'local_${DateTime.now().microsecondsSinceEpoch}';
+    AppState.instance.appendMessage(chatId, {
+      'local_id': localId,
+      'user_sent': 'yes',
+      'type': 'temp',
+      'msg': msg,
+      'timestamp': DateTime.now().toUtc().toIso8601String(),
+    });
+
+    await _box.put(localId, {
+      'kind': 'group_text',
+      'local_id': localId,
+      'chat_id': chatId,
+      'sender': senderEmail,
+      'group_name': groupName,
+      'msg': msg,
+      'msg_type': type,
+      'ai_prompt': aiPrompt,
+    });
+
+    unawaited(flushQueue());
+  }
+
+  Future<void> enqueueGroupImage({
+    required String chatId,
+    required String senderEmail,
+    required String groupName,
+    required String imagePath,
+    required String caption,
+  }) async {
+    final localId = 'local_${DateTime.now().microsecondsSinceEpoch}';
+    final previewMsg = caption.isNotEmpty ? '📷 $caption' : '📷 Image (queued)';
+    AppState.instance.appendMessage(chatId, {
+      'local_id': localId,
+      'user_sent': 'yes',
+      'type': 'temp',
+      'msg': previewMsg,
+      'timestamp': DateTime.now().toUtc().toIso8601String(),
+    });
+
+    await _box.put(localId, {
+      'kind': 'group_image',
+      'local_id': localId,
+      'chat_id': chatId,
+      'sender': senderEmail,
+      'group_name': groupName,
+      'image_path': imagePath,
+      'caption': caption,
+    });
+
+    unawaited(flushQueue());
+  }
+
+  Future<void> enqueueChatbotMessage({
+    required String chatId,
+    required String senderEmail,
+    required String senderName,
+    required String msg,
+    required String type,
+    required String aiPrompt,
+  }) async {
+    final localId = 'local_${DateTime.now().microsecondsSinceEpoch}';
+    AppState.instance.appendMessage(chatId, {
+      'local_id': localId,
+      'user_sent': 'yes',
+      'type': 'temp',
+      'msg': msg,
+      'timestamp': DateTime.now().toUtc().toIso8601String(),
+    });
+
+    await _box.put(localId, {
+      'kind': 'chatbot_text',
+      'local_id': localId,
+      'chat_id': chatId,
+      'sender': senderEmail,
+      'sender_name': senderName,
+      'msg': msg,
+      'msg_type': type,
+      'ai_prompt': aiPrompt,
+    });
+
+    unawaited(flushQueue());
+  }
+
+  Future<void> enqueueDeleteMessage({
+    required String chatId,
+    required dynamic convoId,
+  }) async {
+    AppState.instance.removeMessage(chatId, convoId);
+    if (convoId == null) return;
+    final key = 'del_${DateTime.now().microsecondsSinceEpoch}';
+    await _box.put(key, {
+      'kind': 'delete_msg',
+      'chat_id': chatId,
+      'convo_id': convoId,
+    });
+    unawaited(flushQueue());
+  }
+
+  Future<void> enqueueDeleteMessageForMe({
+    required String chatId,
+    required dynamic convoId,
+  }) async {
+    AppState.instance.removeMessage(chatId, convoId);
+    if (convoId == null) return;
+    final key = 'delfm_${DateTime.now().microsecondsSinceEpoch}';
+    await _box.put(key, {
+      'kind': 'delete_msg_for_me',
+      'chat_id': chatId,
+      'convo_id': convoId,
+    });
+    unawaited(flushQueue());
+  }
+
+  Future<void> enqueueClearChat({required String chatId}) async {
+    AppState.instance.clearChatLocally(chatId);
+    final key = 'clr_${DateTime.now().microsecondsSinceEpoch}';
+    await _box.put(key, {
+      'kind': 'clear_chat',
+      'chat_id': chatId,
+    });
+    unawaited(flushQueue());
+  }
+
+  Future<void> enqueueRemoveContact({
+    required String myEmail,
+    required String contactId,
+    required String chatId,
+  }) async {
+    AppState.instance.removeContactLocally(chatId);
+    final key = 'rmc_${DateTime.now().microsecondsSinceEpoch}';
+    await _box.put(key, {
+      'kind': 'remove_contact',
+      'my_email': myEmail,
+      'contact_id': contactId,
+    });
+    unawaited(flushQueue());
+  }
+
+  Future<void> enqueueLeaveGroup({
+    required String myEmail,
+    required String chatId,
+  }) async {
+    AppState.instance.removeContactLocally(chatId);
+    final key = 'lvg_${DateTime.now().microsecondsSinceEpoch}';
+    await _box.put(key, {
+      'kind': 'leave_group',
+      'my_email': myEmail,
+      'chat_id': chatId,
+    });
+    unawaited(flushQueue());
+  }
+
+  Future<void> enqueueUpdateProfile({
+    required String email,
+    required String name,
+    String? bio,
+  }) async {
+    final key = 'prof_${DateTime.now().microsecondsSinceEpoch}';
+    await _box.put(key, {
+      'kind': 'update_profile',
+      'email': email,
+      'name': name,
+      'bio': bio,
+    });
+    unawaited(flushQueue());
+  }
+
+  Future<void> enqueueUpdateGroupName({
+    required String chatId,
+    required String name,
+  }) async {
+    final key = 'gname_${DateTime.now().microsecondsSinceEpoch}';
+    await _box.put(key, {
+      'kind': 'update_group_name',
+      'chat_id': chatId,
+      'name': name,
+    });
+    unawaited(flushQueue());
+  }
+
+  Future<void> flushQueue() async {
+    if (_isFlushing || _box.isEmpty || !AuthService.instance.isLoggedIn) {
+      return;
+    }
+    _isFlushing = true;
+
+    try {
+      final keys = _box.keys.toList();
+      for (final key in keys) {
+        final raw = _box.get(key);
+        if (raw is! Map) {
+          await _box.delete(key);
+          continue;
+        }
+        final item = Map<String, dynamic>.from(raw);
+        final success = await _processItem(item);
+        if (success) {
+          await _box.delete(key);
+        } else {
+          // Stop flushing further items on network failure to preserve order
+          break;
+        }
+      }
+    } finally {
+      _isFlushing = false;
+    }
+  }
+
+  Future<bool> _processItem(Map<String, dynamic> item) async {
+    final kind = item['kind']?.toString() ?? '';
+    final chatId = item['chat_id']?.toString() ?? '';
+    final localId = item['local_id']?.toString() ?? '';
+
+    try {
+      switch (kind) {
+        case 'direct_text':
+          final inserted = await chatApi.addMessageFast(
+            item['sender'].toString(),
+            item['receiver'].toString(),
+            item['msg'].toString(),
+            chatId,
+            item['msg_type'].toString(),
+            localId: localId,
+          );
+          if (inserted == null) return false;
+          _refreshContactsQuietly();
+          final aiPrompt = item['ai_prompt']?.toString();
+          if (aiPrompt != null && aiPrompt.isNotEmpty) {
+            unawaited(_sendDirectAiReply(
+              chatId: chatId,
+              receiverId: item['receiver'].toString(),
+              prompt: aiPrompt,
+              useContext: item['use_context'] == true,
+            ));
+          }
+          return true;
+
+        case 'direct_image':
+          final file = File(item['image_path'].toString());
+          if (!await file.exists()) return true; // Drop invalid local file
+          final url = await MediaService.instance.uploadImageFile(file);
+          final encoded = MessageParser.encodeImageMessage(
+            url,
+            item['caption']?.toString() ?? '',
+          );
+          final inserted = await chatApi.addMessageFast(
+            item['sender'].toString(),
+            item['receiver'].toString(),
+            encoded,
+            chatId,
+            'image',
+            localId: localId,
+          );
+          if (inserted == null) return false;
+          _refreshContactsQuietly();
+          return true;
+
+        case 'group_text':
+          final inserted = await chatApi.addMessageGrp(
+            item['sender'].toString(),
+            chatId,
+            item['group_name'].toString(),
+            item['msg'].toString(),
+            item['msg_type'].toString(),
+            false,
+            localId: localId,
+          );
+          if (inserted == null) return false;
+          _refreshContactsQuietly();
+          final aiPrompt = item['ai_prompt']?.toString();
+          if (aiPrompt != null && aiPrompt.isNotEmpty) {
+            unawaited(_sendGroupAiReply(
+              chatId: chatId,
+              groupName: item['group_name'].toString(),
+              prompt: aiPrompt,
+            ));
+          }
+          return true;
+
+        case 'group_image':
+          final file = File(item['image_path'].toString());
+          if (!await file.exists()) return true;
+          final url = await MediaService.instance.uploadImageFile(file);
+          final encoded = MessageParser.encodeImageMessage(
+            url,
+            item['caption']?.toString() ?? '',
+          );
+          final inserted = await chatApi.addMessageGrp(
+            item['sender'].toString(),
+            chatId,
+            item['group_name'].toString(),
+            encoded,
+            'image',
+            false,
+            localId: localId,
+          );
+          if (inserted == null) return false;
+          _refreshContactsQuietly();
+          return true;
+
+        case 'chatbot_text':
+          final inserted = await chatApi.addMsgForChatbot(
+            item['sender'].toString(),
+            'chatbot',
+            item['msg'].toString(),
+            item['msg_type'].toString(),
+            item['sender_name'].toString(),
+            localId: localId,
+          );
+          if (inserted == null) return false;
+          final reply = await AiService.instance.generateReply(
+            prompt: item['ai_prompt'].toString(),
+          );
+          await chatApi.addMsgForChatbot(
+            'chatbot',
+            item['sender'].toString(),
+            reply,
+            'message',
+            'Aurex AI',
+          );
+          SoundService.instance.playReceive();
+          return true;
+
+        case 'delete_msg':
+          await chatApi.deleteSingleMessage(
+            chatId,
+            item['convo_id'],
+          );
+          return true;
+
+        case 'delete_msg_for_me':
+          await chatApi.deleteMsgForUser(
+            chatId,
+            item['convo_id'],
+          );
+          return true;
+
+        case 'clear_chat':
+          await chatApi.clearChat(chatId);
+          return true;
+
+        case 'remove_contact':
+          await chatApi.removeContactAndClearChat(
+            item['my_email'].toString(),
+            item['contact_id'].toString(),
+          );
+          return true;
+
+        case 'leave_group':
+          await chatApi.removeMemberFromGroup(
+            item['my_email'].toString(),
+            chatId,
+          );
+          return true;
+
+        case 'update_profile':
+          final email = item['email'].toString();
+          final name = item['name'].toString();
+          final bio = item['bio']?.toString();
+          await AuthService.instance.currentUser?.updateDisplayName(name);
+          await chatApi.updateUserDisplayName(email, name);
+          if (bio != null) {
+            await chatApi.updateUserBio(email, bio);
+          }
+          return true;
+
+        case 'update_group_name':
+          await chatApi.updateGroupName(chatId, item['name'].toString());
+          return true;
+
+        default:
+          return true;
+      }
+    } catch (_) {
+      return false;
+    }
+  }
+
+  Future<void> _sendDirectAiReply({
+    required String chatId,
+    required String receiverId,
+    required String prompt,
+    required bool useContext,
+  }) async {
+    try {
+      final res = await AiService.instance.generateReply(
+        prompt: prompt,
+        chatId: chatId,
+        useContextSearch: useContext,
+      );
+      await chatApi.addMessageFast(
+        'Aurex AI',
+        receiverId,
+        'Aurex AI\n\n$res',
+        chatId,
+        'message',
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _sendGroupAiReply({
+    required String chatId,
+    required String groupName,
+    required String prompt,
+  }) async {
+    try {
+      final res = await AiService.instance.generateReply(
+        prompt: prompt,
+        chatId: chatId,
+      );
+      await chatApi.addMessageGrp(
+        'Aurex AI',
+        chatId,
+        groupName,
+        res,
+        'message',
+        true,
+      );
+    } catch (_) {}
+  }
+
+  Future<void> _refreshContactsQuietly() async {
+    final email = AuthService.instance.currentEmail;
+    if (email == null) return;
+    try {
+      final data = await chatApi.getUserContacts(email);
+      AppState.instance.updateContacts(data);
+    } catch (_) {}
+  }
+}
