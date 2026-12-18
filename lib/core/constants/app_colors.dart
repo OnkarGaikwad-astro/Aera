@@ -37,13 +37,20 @@ class AppThemeColors {
   }
 
   Color get appBar => isDark ? kSentMessage : kTextHint;
-  Color get surface => isDark ? kSurface : const Color(0xFFEEF3FA);
-  Color get inputBg => isDark ? kInputBackground : const Color(0xFFE2E9F4);
-  Color get border => isDark ? kInputBorder : const Color(0xFFC5D2E6);
-  Color get divider => isDark ? kDivider : const Color(0xFFD0DCEE);
+  Color get surface => isDark ? kSurface : Colors.white;
+  Color get inputBg => isDark ? kInputBackground : const Color(0xFFF3F6FB);
+  Color get border => isDark ? kInputBorder : const Color(0xFFD5DFEE);
+  Color get divider => isDark ? kDivider : const Color(0xFFE1E8F3);
   Color get textPrimary => isDark ? kTextPrimary : const Color(0xFF101C36);
   Color get textSecondary => isDark ? kTextSecondary : const Color(0xFF4C5E7D);
   Color get cardColor =>
-      isDark ? kChatCardColor : const Color.fromARGB(150, 189, 208, 235);
-  Color get searchFill => isDark ? kDivider : const Color(0xFFDCE5F2);
+      isDark ? kChatCardColor : Colors.white;
+  Color get searchFill => isDark ? kDivider : Colors.white;
+}
+
+PreferredSizeWidget appBarDivider(BuildContext context) {
+  return PreferredSize(
+    preferredSize: const Size.fromHeight(0.8),
+    child: Container(height: 0.8, color: AppThemeColors.of(context).divider),
+  );
 }

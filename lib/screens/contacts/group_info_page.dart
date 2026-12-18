@@ -204,14 +204,21 @@ class _GroupInfoPageState extends State<GroupInfoPage> {
     return Scaffold(
       appBar: AppBar(
         backgroundColor: c.appBar,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        bottom: appBarDivider(context),
         leading: IconButton(
           onPressed: () => Navigator.pop(context),
-          icon: const Icon(Icons.arrow_back_ios_new_rounded),
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
         ),
         centerTitle: true,
         title: Text(
           'Group Info',
-          style: GoogleFonts.josefinSans(letterSpacing: 2),
+          style: GoogleFonts.josefinSans(
+            fontSize: 18,
+            fontWeight: FontWeight.w500,
+          ),
         ),
       ),
       body: ListView(

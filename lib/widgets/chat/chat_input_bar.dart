@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/utils/message_parser.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:aera/core/services/app_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -58,8 +59,8 @@ class ChatComposeOverlay extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (selectedImage != null) _buildSelectedImagePreview(),
-                if (replyingToMessage != null) _buildReplyPreview(),
+                if (selectedImage != null) _buildSelectedImagePreview(context),
+                if (replyingToMessage != null) _buildReplyPreview(context),
                 if (replyingToMessage == null && draftText.trim().isNotEmpty)
                   _buildDraftBubble(),
               ],
@@ -68,22 +69,31 @@ class ChatComposeOverlay extends StatelessWidget {
     );
   }
 
-  Widget _buildSelectedImagePreview() {
+  Widget _buildSelectedImagePreview(BuildContext context) {
+    final c = AppThemeColors.of(context);
     return Align(
       alignment: Alignment.centerLeft,
       child: Padding(
         padding: const EdgeInsets.only(left: 12, bottom: 8),
         child: Container(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(10),
-            color: isDark ? kTextPrimary : Colors.black,
+            borderRadius: BorderRadius.circular(14),
+            color: c.surface,
+            border: Border.all(color: c.border, width: 1.2),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: 0.18),
+                blurRadius: 10,
+                offset: const Offset(0, 4),
+              ),
+            ],
           ),
-          padding: const EdgeInsets.all(2),
+          padding: const EdgeInsets.all(3),
           child: Stack(
             children: [
               ClipRRect(
-                borderRadius: BorderRadius.circular(10),
-                child: Image.file(selectedImage!, height: 70),
+                borderRadius: BorderRadius.circular(11),
+                child: Image.file(selectedImage!, height: 76),
               ),
               if (isUploadingImage)
                 Positioned.fill(
@@ -92,11 +102,22 @@ class ChatComposeOverlay extends StatelessWidget {
                   ),
                 ),
               Positioned(
-                right: -10,
-                top: -10,
-                child: IconButton(
-                  icon: const Icon(Icons.close, color: Colors.white, size: 18),
-                  onPressed: onClearImage,
+                right: 4,
+                top: 4,
+                child: GestureDetector(
+                  onTap: onClearImage,
+                  child: Container(
+                    padding: const EdgeInsets.all(3),
+                    decoration: const BoxDecoration(
+                      color: Colors.black54,
+                      shape: BoxShape.circle,
+                    ),
+                    child: const Icon(
+                      Icons.close_rounded,
+                      color: Colors.white,
+                      size: 14,
+                    ),
+                  ),
                 ),
               ),
             ],
@@ -135,16 +156,19 @@ class ChatComposeOverlay extends StatelessWidget {
     );
   }
 
-  Widget _buildReplyPreview() {
+  Widget _buildReplyPreview(BuildContext context) {
+    final c = AppThemeColors.of(context);
+    final accent = c.isDark ? kPendingBubbleColor : kPrimaryVariant;
     final msg = replyingToMessage!;
     final rawMsg = msg['msg']?.toString() ?? '';
+    final isReplyType = msg['type']?.toString() == 'reply';
     final senderName = msg['sender_name']?.toString().trim() ?? '';
     final displaySender =
         (senderName.isNotEmpty && senderName == currentUserName.trim())
             ? 'You'
             : (senderName.isNotEmpty ? senderName : 'User');
 
-    final quotedPreview = rawMsg.contains('rpy')
+    final quotedPreview = isReplyType
         ? MessageParser.parseReplyMessage(rawMsg).replyBody
         : rawMsg;
     final parsedImage = MessageParser.parseImageMessage(quotedPreview);
@@ -154,12 +178,20 @@ class ChatComposeOverlay extends StatelessWidget {
       child: Padding(
         padding: const EdgeInsets.only(bottom: 8, right: 12),
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 270),
+          constraints: const BoxConstraints(maxWidth: 276),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(16),
-            color: const Color.fromARGB(255, 117, 149, 213),
+            color: c.surface,
+            border: Border.all(color: c.border),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: c.isDark ? 0.28 : 0.08),
+                blurRadius: 12,
+                offset: const Offset(0, 4),
+              ),
+            ],
           ),
-          padding: const EdgeInsets.all(2),
+          padding: const EdgeInsets.all(5),
           child: IntrinsicWidth(
             child: Column(
               mainAxisSize: MainAxisSize.min,
@@ -169,45 +201,64 @@ class ChatComposeOverlay extends StatelessWidget {
                   children: [
                     Container(
                       padding: const EdgeInsets.only(
-                        left: 8,
-                        top: 8,
-                        bottom: 8,
-                        right: 28,
+                        left: 9,
+                        top: 7,
+                        bottom: 7,
+                        right: 30,
                       ),
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(15),
-                        color: kDivider,
+                        borderRadius: BorderRadius.circular(11),
+                        color: c.inputBg,
+                        border: Border(
+                          left: BorderSide(color: accent, width: 3.5),
+                        ),
                       ),
-                      constraints: const BoxConstraints(maxHeight: 105),
+                      constraints: const BoxConstraints(maxHeight: 100),
                       child: SingleChildScrollView(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            Text(
-                              displaySender,
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.exo2(
-                                color: kTextSecondary,
-                                fontWeight: FontWeight.w600,
-                              ),
+                            Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.reply_rounded,
+                                  size: 12,
+                                  color: accent,
+                                ),
+                                const SizedBox(width: 4),
+                                Flexible(
+                                  child: Text(
+                                    displaySender,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.exo2(
+                                      fontSize: 12,
+                                      color: accent,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                ),
+                              ],
                             ),
-                            const SizedBox(height: 2),
+                            const SizedBox(height: 3),
                             if (parsedImage != null)
                               ClipRRect(
-                                borderRadius: BorderRadius.circular(12),
+                                borderRadius: BorderRadius.circular(8),
                                 child: CachedNetworkImage(
                                   imageUrl: parsedImage.imageUrl,
-                                  height: 60,
-                                  fit: BoxFit.contain,
+                                  height: 56,
+                                  fit: BoxFit.cover,
                                 ),
                               )
                             else
                               Text(
                                 quotedPreview,
-                                softWrap: true,
+                                maxLines: 3,
+                                overflow: TextOverflow.ellipsis,
                                 style: GoogleFonts.josefinSans(
-                                  color: Colors.white,
+                                  fontSize: 13,
+                                  color: c.textPrimary,
                                 ),
                               ),
                           ],
@@ -215,28 +266,38 @@ class ChatComposeOverlay extends StatelessWidget {
                       ),
                     ),
                     Positioned(
-                      right: -6,
-                      top: -6,
-                      child: IconButton(
-                        onPressed: onCancelReply,
-                        icon: const Icon(
-                          Icons.close_rounded,
-                          color: Colors.white,
-                          size: 18,
+                      right: 2,
+                      top: 2,
+                      child: GestureDetector(
+                        onTap: onCancelReply,
+                        child: Container(
+                          padding: const EdgeInsets.all(4),
+                          decoration: BoxDecoration(
+                            color: c.surface.withValues(alpha: 0.9),
+                            shape: BoxShape.circle,
+                          ),
+                          child: Icon(
+                            Icons.close_rounded,
+                            color: c.textSecondary,
+                            size: 14,
+                          ),
                         ),
                       ),
                     ),
                   ],
                 ),
-                if (draftText.isNotEmpty)
+                if (draftText.trim().isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.all(5),
+                    padding: const EdgeInsets.fromLTRB(6, 6, 6, 2),
                     child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 120),
+                      constraints: const BoxConstraints(maxHeight: 110),
                       child: SingleChildScrollView(
                         child: Text(
                           draftText,
-                          style: GoogleFonts.josefinSans(color: Colors.black),
+                          style: GoogleFonts.josefinSans(
+                            color: c.textPrimary,
+                            fontSize: 13.5,
+                          ),
                         ),
                       ),
                     ),
@@ -272,88 +333,104 @@ class ChatInputBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Padding(
-      padding: const EdgeInsets.only(left: 13, right: 13, bottom: 15, top: 4),
-      child: Row(
-        children: [
-          Expanded(
-            child: ConstrainedBox(
-              constraints: const BoxConstraints(minHeight: 48, maxHeight: 110),
-              child: TextField(
-                controller: controller,
-                onChanged: onChanged,
-                minLines: 1,
-                maxLines: 4,
-                textInputAction: TextInputAction.send,
-                onSubmitted: (_) {
-                  HapticFeedback.selectionClick();
-                  onSend();
-                },
-                textAlignVertical: TextAlignVertical.center,
-                style: GoogleFonts.josefinSans(color: Colors.black),
-                cursorColor: Colors.teal,
-                decoration: InputDecoration(
-                  isDense: true,
-                  prefixIcon: showMediaAndMention
-                      ? IconButton(
-                          icon: const Icon(Icons.wallpaper_rounded),
-                          color: Colors.black,
-                          iconSize: 23,
-                          onPressed: onPickImage,
-                        )
-                      : null,
-                  suffixIcon: showMediaAndMention
-                      ? IconButton(
-                          icon: const Icon(Icons.alternate_email_rounded),
-                          color: Colors.black,
-                          iconSize: 23,
-                          onPressed: onInsertMention,
-                        )
-                      : null,
-                  hintText: hintText,
-                  hintStyle: GoogleFonts.josefinSans(
-                    letterSpacing: 1.5,
-                    fontSize: 13,
-                    color: Colors.black,
-                  ),
-                  filled: true,
-                  fillColor: const Color.fromARGB(189, 143, 167, 200),
-                  disabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(15),
-                  ),
-                  focusedBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(15),
-                  ),
-                  enabledBorder: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(15),
-                    borderSide: const BorderSide(color: Colors.transparent),
+    return ValueListenableBuilder<bool>(
+      valueListenable: AppState.instance.enterToSend,
+      builder: (_, enterSend, _) {
+        return Padding(
+          padding: const EdgeInsets.only(left: 13, right: 13, bottom: 15, top: 4),
+          child: Row(
+            children: [
+              Expanded(
+                child: ConstrainedBox(
+                  constraints: const BoxConstraints(minHeight: 48, maxHeight: 110),
+                  child: TextField(
+                    controller: controller,
+                    onChanged: onChanged,
+                    minLines: 1,
+                    maxLines: 4,
+                    textCapitalization: TextCapitalization.sentences,
+                    keyboardType:
+                        enterSend ? TextInputType.text : TextInputType.multiline,
+                    textInputAction: enterSend
+                        ? TextInputAction.send
+                        : TextInputAction.newline,
+                    onSubmitted: enterSend
+                        ? (_) {
+                            if (AppState.instance.hapticsEnabled.value) {
+                              HapticFeedback.selectionClick();
+                            }
+                            onSend();
+                          }
+                        : null,
+                    textAlignVertical: TextAlignVertical.center,
+                    style: GoogleFonts.josefinSans(color: Colors.black),
+                    cursorColor: Colors.teal,
+                    decoration: InputDecoration(
+                      isDense: true,
+                      prefixIcon: showMediaAndMention
+                          ? IconButton(
+                              icon: const Icon(Icons.wallpaper_rounded),
+                              color: Colors.black,
+                              iconSize: 23,
+                              onPressed: onPickImage,
+                            )
+                          : null,
+                      suffixIcon: showMediaAndMention
+                          ? IconButton(
+                              icon: const Icon(Icons.alternate_email_rounded),
+                              color: Colors.black,
+                              iconSize: 23,
+                              onPressed: onInsertMention,
+                            )
+                          : null,
+                      hintText: hintText,
+                      hintStyle: GoogleFonts.josefinSans(
+                        letterSpacing: 1.5,
+                        fontSize: 13,
+                        color: Colors.black,
+                      ),
+                      filled: true,
+                      fillColor: const Color.fromARGB(189, 143, 167, 200),
+                      disabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(15),
+                      ),
+                      focusedBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(15),
+                      ),
+                      enabledBorder: OutlineInputBorder(
+                        borderRadius: BorderRadius.circular(15),
+                        borderSide: const BorderSide(color: Colors.transparent),
+                      ),
+                    ),
                   ),
                 ),
               ),
-            ),
-          ),
-          const SizedBox(width: 7),
-          Container(
-            height: 50,
-            width: 50,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(25),
-              color: const Color.fromARGB(255, 59, 148, 181),
-            ),
-            child: IconButton(
-              onPressed: () {
-                HapticFeedback.selectionClick();
-                onSend();
-              },
-              icon: const Icon(
-                Icons.send_rounded,
-                size: 25,
-                color: Colors.white,
+              const SizedBox(width: 7),
+              Container(
+                height: 50,
+                width: 50,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(25),
+                  color: const Color.fromARGB(255, 59, 148, 181),
+                ),
+                child: IconButton(
+                  onPressed: () {
+                    if (AppState.instance.hapticsEnabled.value) {
+                      HapticFeedback.selectionClick();
+                    }
+                    onSend();
+                  },
+                  icon: const Icon(
+                    Icons.send_rounded,
+                    size: 25,
+                    color: Colors.white,
+                  ),
+                ),
               ),
-            ),
+            ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }

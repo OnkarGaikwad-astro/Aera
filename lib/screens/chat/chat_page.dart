@@ -33,6 +33,7 @@ class ChatPage extends StatefulWidget {
 
 class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   final TextEditingController _msgController = TextEditingController();
+  final ScrollController _scrollController = ScrollController();
   late final String _chatId;
   late final String _myEmail;
   late final String _myName;
@@ -47,6 +48,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   bool _isOnline = false;
   bool _otherUserTyping = false;
   bool _isVecEnabled = false;
+  bool _showScrollToBottom = false;
   String? _lastSeen;
   File? _selectedImage;
   int? _replyIndex;
@@ -57,6 +59,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
+    _scrollController.addListener(_handleScroll);
     _myEmail = AuthService.instance.currentEmail ?? '';
     _myName = AuthService.instance.currentDisplayName;
     _chatId = MessageParser.buildChatId(_myEmail, widget.contactId);
@@ -409,14 +412,34 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _messageChannel?.unsubscribe();
     _typingChannel?.unsubscribe();
     _presenceChannel?.unsubscribe();
+    _scrollController.removeListener(_handleScroll);
+    _scrollController.dispose();
     _msgController.dispose();
     chatApi.setTypingStatus(_chatId, false);
     super.dispose();
   }
 
+  void _handleScroll() {
+    if (!_scrollController.hasClients) return;
+    final shouldShow = _scrollController.offset > 280;
+    if (shouldShow != _showScrollToBottom && mounted) {
+      setState(() => _showScrollToBottom = shouldShow);
+    }
+  }
+
+  void _scrollToBottom() {
+    if (!_scrollController.hasClients) return;
+    _scrollController.animateTo(
+      0,
+      duration: const Duration(milliseconds: 280),
+      curve: Curves.easeOutCubic,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = AppThemeColors.of(context);
+    final isDark = c.isDark;
 
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
@@ -429,10 +452,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               _refreshContacts();
               Navigator.pop(context);
             },
-            icon: const Icon(Icons.arrow_back_ios_new_rounded),
+            icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
           ),
-          leadingWidth: 30,
+          leadingWidth: 36,
           backgroundColor: isDark ? kSentMessage : kTextHint,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          bottom: appBarDivider(context),
           title: ValueListenableBuilder<Map<String, dynamic>>(
             valueListenable: AppState.instance.contacts,
             builder: (_, _, _) {
@@ -498,7 +525,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                             style: GoogleFonts.josefinSans(
                               fontWeight: FontWeight.w400,
                               fontSize: 19,
-                              color: isDark ? Colors.white : Colors.black,
+                              color: Colors.white,
                             ),
                           ),
                           if (_otherUserTyping ||
@@ -515,9 +542,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                 fontSize: 11,
                                 color: (_otherUserTyping || _isOnline)
                                     ? const Color(0xFF4ADE80)
-                                    : (isDark
-                                          ? kTextSecondary
-                                          : Colors.black54),
+                                    : Colors.white70,
                                 fontWeight: FontWeight.w500,
                               ),
                             ),
@@ -531,11 +556,13 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ),
           actions: [
             PopupMenuButton<String>(
-              color: kSurface,
-              elevation: 12,
+              icon: const Icon(Icons.more_vert_rounded, size: 22),
+              offset: const Offset(0, 46),
+              color: c.surface,
+              elevation: 6,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(color: kInputBorder),
+                side: BorderSide(color: c.border),
               ),
               popUpAnimationStyle: const AnimationStyle(
                 duration: Duration(milliseconds: 140),
@@ -549,6 +576,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           ContactInfoPage(contactId: widget.contactId),
                     ),
                   );
+                } else if (value == 'vec') {
+                  setState(() => _isVecEnabled = !_isVecEnabled);
+                } else if (value == 'sync') {
+                  await _syncNewMessages();
+                  await SyncQueueService.instance.flushQueue();
                 } else if (value == 'clear') {
                   await _clearChat();
                 } else if (value == 'remove') {
@@ -560,15 +592,38 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   value: 'profile',
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.person_outline_rounded,
                         size: 18,
-                        color: kTextPrimary,
+                        color: c.textPrimary,
                       ),
                       const SizedBox(width: 10),
                       Text(
                         'View Profile',
-                        style: GoogleFonts.josefinSans(color: kTextPrimary),
+                        style: GoogleFonts.josefinSans(
+                          color: c.textPrimary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'sync',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.sync_rounded,
+                        size: 18,
+                        color: c.textPrimary,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Sync Messages',
+                        style: GoogleFonts.josefinSans(
+                          color: c.textPrimary,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ],
                   ),
@@ -576,32 +631,34 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 PopupMenuItem(
                   value: 'vec',
                   child: StatefulBuilder(
-                    builder: (_, setMenuState) => Row(
+                    builder: (menuContext, setMenuState) => Row(
                       mainAxisAlignment: MainAxisAlignment.spaceBetween,
                       children: [
                         Row(
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.memory_rounded,
                               size: 18,
-                              color: kTextPrimary,
+                              color: c.textPrimary,
                             ),
                             const SizedBox(width: 10),
                             Text(
                               'AI Memory',
                               style: GoogleFonts.josefinSans(
-                                color: kTextPrimary,
+                                color: c.textPrimary,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                           ],
                         ),
                         Switch(
                           value: _isVecEnabled,
+                          activeThumbColor: Colors.white,
                           activeTrackColor: kPrimaryVariant,
                           onChanged: (value) {
                             setState(() => _isVecEnabled = value);
                             setMenuState(() {});
-                            Navigator.pop(context);
+                            Navigator.pop(menuContext);
                           },
                         ),
                       ],
@@ -613,15 +670,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   value: 'clear',
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.cleaning_services_outlined,
                         size: 18,
-                        color: kTextSecondary,
+                        color: c.textSecondary,
                       ),
                       const SizedBox(width: 10),
                       Text(
                         'Clear Chat',
-                        style: GoogleFonts.josefinSans(color: kTextSecondary),
+                        style: GoogleFonts.josefinSans(
+                          color: c.textSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ],
                   ),
@@ -660,48 +720,171 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   children: [
                     const SizedBox(height: 12),
                     Expanded(
-                      child: ListView.builder(
-                        reverse: true,
-                        physics: const BouncingScrollPhysics(
-                          parent: AlwaysScrollableScrollPhysics(),
-                        ),
-                        itemCount: messages.length,
-                        itemBuilder: (_, index) {
-                          final realIndex = (messages.length - 1) - index;
-                          final msg = messages[realIndex];
-                          if ((msg['msg']?.toString() ?? '').isEmpty) {
-                            return const SizedBox.shrink();
-                          }
+                      child: messages.isEmpty
+                          ? Center(
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 32,
+                                ),
+                                child: Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      Icons.chat_bubble_outline_rounded,
+                                      size: 42,
+                                      color: c.textSecondary
+                                          .withValues(alpha: 0.6),
+                                    ),
+                                    const SizedBox(height: 12),
+                                    Text(
+                                      'No messages yet',
+                                      style: GoogleFonts.josefinSans(
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w500,
+                                        color: c.textPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 4),
+                                    Text(
+                                      'Send a message to start chatting',
+                                      textAlign: TextAlign.center,
+                                      style: GoogleFonts.josefinSans(
+                                        fontSize: 13,
+                                        color: c.textSecondary,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            )
+                          : ListView.builder(
+                              controller: _scrollController,
+                              reverse: true,
+                              padding: const EdgeInsets.only(bottom: 8),
+                              physics: const BouncingScrollPhysics(
+                                parent: AlwaysScrollableScrollPhysics(),
+                              ),
+                              itemCount: messages.length,
+                              itemBuilder: (_, index) {
+                                final realIndex =
+                                    (messages.length - 1) - index;
+                                final msg = messages[realIndex];
+                                if ((msg['msg']?.toString() ?? '').isEmpty) {
+                                  return const SizedBox.shrink();
+                                }
 
-                          return MessageTile(
-                            message: msg,
-                            realIndex: realIndex,
-                            onReply: () {
-                              HapticFeedback.heavyImpact();
-                              setState(() => _replyIndex = realIndex);
-                            },
-                            child: MessageBubble(
-                              message: msg,
-                              currentUserName: _myName,
-                              isSeen: _isMessageSeenByOther(msg),
-                              onReply: () =>
-                                  setState(() => _replyIndex = realIndex),
-                              onDeleteForEveryone: () =>
-                                  _deleteMessage(msg['conversation_id']),
-                              onDeleteForMe: () =>
-                                  _deleteMessageForMe(msg['conversation_id']),
-                              onSaveImage: (url) async {
-                                await MediaService.instance
-                                    .saveImageToGallery(url);
+                                final currentDate = MessageParser.formatDate(
+                                  msg['timestamp'] ?? msg['created_at'],
+                                );
+                                final prevDate = realIndex > 0
+                                    ? MessageParser.formatDate(
+                                        messages[realIndex - 1]['timestamp'] ??
+                                            messages[realIndex - 1]
+                                                ['created_at'],
+                                      )
+                                    : '';
+                                final showDateHeader = currentDate.isNotEmpty &&
+                                    currentDate != prevDate;
+
+                                return Column(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    if (showDateHeader)
+                                      Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 10,
+                                        ),
+                                        child: Container(
+                                          padding: const EdgeInsets.symmetric(
+                                            horizontal: 12,
+                                            vertical: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            color: c.surface,
+                                            borderRadius:
+                                                BorderRadius.circular(12),
+                                            border:
+                                                Border.all(color: c.border),
+                                          ),
+                                          child: Text(
+                                            currentDate,
+                                            style: GoogleFonts.spaceGrotesk(
+                                              fontSize: 11,
+                                              color: c.textSecondary,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    MessageTile(
+                                      message: msg,
+                                      realIndex: realIndex,
+                                      onReply: () {
+                                        HapticFeedback.heavyImpact();
+                                        setState(() => _replyIndex = realIndex);
+                                      },
+                                      child: MessageBubble(
+                                        message: msg,
+                                        currentUserName: _myName,
+                                        isSeen: _isMessageSeenByOther(msg),
+                                        onReply: () => setState(
+                                          () => _replyIndex = realIndex,
+                                        ),
+                                        onDeleteForEveryone: () =>
+                                            _deleteMessage(
+                                          msg['conversation_id'],
+                                        ),
+                                        onDeleteForMe: () =>
+                                            _deleteMessageForMe(
+                                          msg['conversation_id'],
+                                        ),
+                                        onSaveImage: (url) async {
+                                          await MediaService.instance
+                                              .saveImageToGallery(url);
+                                        },
+                                      ),
+                                    ),
+                                  ],
+                                );
                               },
                             ),
-                          );
-                        },
-                      ),
                     ),
                     TypingIndicator(isTyping: _otherUserTyping),
                     const SizedBox(height: 69),
                   ],
+                ),
+                Positioned(
+                  bottom: 80,
+                  right: 14,
+                  child: IgnorePointer(
+                    ignoring: !_showScrollToBottom,
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 180),
+                      opacity: _showScrollToBottom ? 1.0 : 0.0,
+                      child: AnimatedScale(
+                        duration: const Duration(milliseconds: 180),
+                        scale: _showScrollToBottom ? 1.0 : 0.85,
+                        child: Material(
+                          color: c.surface,
+                          shape: CircleBorder(
+                            side: BorderSide(color: c.border),
+                          ),
+                          elevation: 4,
+                          child: InkWell(
+                            customBorder: const CircleBorder(),
+                            onTap: _scrollToBottom,
+                            child: Padding(
+                              padding: const EdgeInsets.all(9),
+                              child: Icon(
+                                Icons.keyboard_arrow_down_rounded,
+                                size: 22,
+                                color: c.textPrimary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
                 ),
                 Positioned(
                   bottom: 69,
@@ -726,7 +909,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   right: 0,
                   child: ChatInputBar(
                     controller: _msgController,
-                    hintText: 'Send across galaxy . . .',
+                    hintText: 'Message...',
                     onChanged: _onTypingChanged,
                     onSend: _handleSend,
                     onPickImage: () async {

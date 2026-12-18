@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:math';
 
 import 'package:aera/core/constants/app_colors.dart';
@@ -7,11 +8,11 @@ import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/media_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/widgets/loading_dialog.dart';
+import 'package:aera/widgets/people_skeleton_list.dart';
 import 'package:aera/widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:lottie/lottie.dart';
 
 class CreateGroupPage extends StatefulWidget {
   const CreateGroupPage({super.key});
@@ -26,6 +27,8 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
 
   Map<String, dynamic> _result = {'count': null, 'users': <dynamic>[]};
   final Set<String> _selectedUsers = {};
+  final Map<String, String> _selectedNames = {};
+  Timer? _searchDebounce;
   bool _isUploading = false;
   String _imgUrl = '';
 
@@ -37,6 +40,7 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
 
   @override
   void dispose() {
+    _searchDebounce?.cancel();
     _searchController.dispose();
     _groupNameController.dispose();
     super.dispose();
@@ -59,6 +63,19 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
     });
   }
 
+  void _onSearchChanged(String query) {
+    setState(() {});
+    _searchDebounce?.cancel();
+    _searchDebounce = Timer(const Duration(milliseconds: 250), () {
+      if (!mounted) return;
+      if (query.trim().isEmpty) {
+        _fetchAllUsers();
+      } else {
+        _filterList(query);
+      }
+    });
+  }
+
   Future<void> _filterList(String query) async {
     final users = await chatApi.searchUsers(query.toLowerCase().trim());
     final filtered = _filterOutSelf(users);
@@ -78,7 +95,7 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
   }
 
   Future<void> _pickAndUploadImage() async {
-    HapticFeedback.heavyImpact();
+    HapticFeedback.selectionClick();
     final image = await MediaService.instance.pickImageFromGallery();
     if (image == null) return;
 
@@ -92,7 +109,7 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
   }
 
   Future<void> _createGroup() async {
-    HapticFeedback.heavyImpact();
+    HapticFeedback.mediumImpact();
     final name = _groupNameController.text.trim();
     if (name.isEmpty || _selectedUsers.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -109,7 +126,7 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
         _imgUrl.isNotEmpty ? _imgUrl : AppConstants.defaultAvatarUrl;
     final chatId = _generateGroupId();
 
-    showLoadingDialog(context, 'Creating Group...');
+    showLoadingDialog(context, 'Creating group…');
     try {
       await chatApi.createGroup(
         _selectedUsers.toList(),
@@ -130,93 +147,198 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
     }
   }
 
+  void _toggleUser(String uid, String name) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (_selectedUsers.contains(uid)) {
+        _selectedUsers.remove(uid);
+        _selectedNames.remove(uid);
+      } else {
+        _selectedUsers.add(uid);
+        _selectedNames[uid] = name;
+      }
+    });
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = AppThemeColors.of(context);
     final count = _result['count'] as int?;
     final users = (_result['users'] as List?) ?? [];
 
-    return Scaffold(
-      appBar: AppBar(
-        backgroundColor: c.appBar,
-        leading: IconButton(
-          onPressed: () => Navigator.pop(context),
-          icon: const Icon(Icons.arrow_back_ios_new_rounded),
+    return GestureDetector(
+      onTap: () => FocusScope.of(context).unfocus(),
+      child: Scaffold(
+        backgroundColor: c.isDark ? kBackground : const Color(0xFFEEF3FA),
+        appBar: AppBar(
+          backgroundColor: c.appBar,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          bottom: appBarDivider(context),
+          leading: IconButton(
+            onPressed: () => Navigator.pop(context),
+            icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+          ),
+          centerTitle: true,
+          title: Text(
+            'Create Group',
+            style: GoogleFonts.josefinSans(
+              fontSize: 18,
+              fontWeight: FontWeight.w500,
+            ),
+          ),
         ),
-        centerTitle: true,
-        title: Text(
-          'Create Group',
-          style: GoogleFonts.josefinSans(letterSpacing: 2),
+        bottomNavigationBar: SafeArea(
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(16, 10, 16, 14),
+            decoration: BoxDecoration(
+              color: c.surface,
+              border: Border(top: BorderSide(color: c.divider)),
+            ),
+            child: SizedBox(
+              height: 50,
+              child: ElevatedButton(
+                onPressed: _createGroup,
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: kPrimaryVariant,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                child: Text(
+                  _selectedUsers.isEmpty
+                      ? 'Create Group'
+                      : 'Create Group (${_selectedUsers.length})',
+                  style: GoogleFonts.josefinSans(
+                    fontSize: 15.5,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ),
         ),
-      ),
-      body: SingleChildScrollView(
-        padding: const EdgeInsets.only(top: 10, bottom: 20),
-        child: Column(
-          children: [
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: Container(
+        body: RefreshIndicator(
+          color: kPrimaryVariant,
+          onRefresh: () async {
+            final q = _searchController.text.trim();
+            if (q.isEmpty) {
+              await _fetchAllUsers();
+            } else {
+              await _filterList(q);
+            }
+          },
+          child: ListView(
+            physics: const BouncingScrollPhysics(
+              parent: AlwaysScrollableScrollPhysics(),
+            ),
+            padding: const EdgeInsets.fromLTRB(14, 16, 14, 24),
+            children: [
+              // Group Avatar + Name Card
+              Container(
+                padding: const EdgeInsets.all(14),
                 decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(15),
                   color: c.surface,
+                  borderRadius: BorderRadius.circular(16),
                   border: Border.all(color: c.border),
                 ),
-                height: 70,
-                padding: const EdgeInsets.symmetric(horizontal: 8),
                 child: Row(
                   children: [
-                    Material(
-                      color: kPrimaryVariant,
-                      borderRadius: BorderRadius.circular(14),
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(14),
-                        onTap: _pickAndUploadImage,
-                        child: SizedBox(
-                          height: 50,
-                          width: 50,
-                          child: _imgUrl.isEmpty
-                              ? const Icon(
-                                  Icons.wallpaper_rounded,
-                                  color: Colors.white,
-                                )
-                              : UserAvatar(
-                                  imageUrl: _imgUrl,
-                                  size: 50,
-                                  borderRadius: 12,
+                    GestureDetector(
+                      onTap: _isUploading ? null : _pickAndUploadImage,
+                      child: Stack(
+                        children: [
+                          Container(
+                            width: 62,
+                            height: 62,
+                            decoration: BoxDecoration(
+                              color: c.inputBg,
+                              borderRadius: BorderRadius.circular(18),
+                              border: Border.all(color: c.border),
+                            ),
+                            child: _isUploading
+                                ? const Center(
+                                    child: SizedBox(
+                                      width: 22,
+                                      height: 22,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                        color: kPrimaryVariant,
+                                      ),
+                                    ),
+                                  )
+                                : _imgUrl.isEmpty
+                                    ? Icon(
+                                        Icons.group_rounded,
+                                        color: c.textSecondary,
+                                        size: 28,
+                                      )
+                                    : UserAvatar(
+                                        imageUrl: _imgUrl,
+                                        size: 62,
+                                        borderRadius: 18,
+                                      ),
+                          ),
+                          Positioned(
+                            right: -2,
+                            bottom: -2,
+                            child: Container(
+                              padding: const EdgeInsets.all(4),
+                              decoration: BoxDecoration(
+                                color: kPrimaryVariant,
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: c.surface,
+                                  width: 1.5,
                                 ),
-                        ),
+                              ),
+                              child: const Icon(
+                                Icons.camera_alt_rounded,
+                                size: 12,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
-                    const SizedBox(width: 10),
+                    const SizedBox(width: 14),
                     Expanded(
-                      child: SizedBox(
-                        height: 50,
-                        child: TextField(
-                          controller: _groupNameController,
-                          cursorColor: kAccent,
-                          style: GoogleFonts.josefinSans(color: c.textPrimary),
-                          decoration: InputDecoration(
-                            prefixIcon: Icon(
-                              Icons.double_arrow_rounded,
-                              size: 22,
-                              color: c.textSecondary,
+                      child: TextField(
+                        controller: _groupNameController,
+                        textCapitalization: TextCapitalization.words,
+                        cursorColor: c.textPrimary,
+                        style: GoogleFonts.josefinSans(
+                          color: c.textPrimary,
+                          fontSize: 15.5,
+                        ),
+                        decoration: InputDecoration(
+                          labelText: 'Group Name',
+                          labelStyle: GoogleFonts.josefinSans(
+                            color: c.textSecondary,
+                            fontSize: 13.5,
+                          ),
+                          hintText: 'e.g. Weekend Plans',
+                          hintStyle: GoogleFonts.josefinSans(color: kTextHint),
+                          fillColor: c.inputBg,
+                          filled: true,
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 14,
+                          ),
+                          enabledBorder: OutlineInputBorder(
+                            borderSide: BorderSide(color: c.border),
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                          focusedBorder: OutlineInputBorder(
+                            borderSide: const BorderSide(
+                              color: kPrimaryVariant,
+                              width: 1.4,
                             ),
-                            hintText: 'Enter Group Name...',
-                            hintStyle: GoogleFonts.josefinSans(
-                              letterSpacing: 1.4,
-                              color: c.textSecondary,
-                            ),
-                            fillColor: c.inputBg,
-                            filled: true,
-                            enabledBorder: OutlineInputBorder(
-                              borderSide: BorderSide(color: c.border),
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                            focusedBorder: OutlineInputBorder(
-                              borderSide:
-                                  const BorderSide(color: kPrimaryVariant),
-                              borderRadius: BorderRadius.circular(14),
-                            ),
+                            borderRadius: BorderRadius.circular(14),
                           ),
                         ),
                       ),
@@ -224,239 +346,237 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
                   ],
                 ),
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-              child: Row(
-                children: [
-                  Expanded(
-                    child: Material(
-                      borderRadius: BorderRadius.circular(15),
-                      color: c.surface,
-                      child: InkWell(
-                        borderRadius: BorderRadius.circular(15),
-                        onTap: _pickAndUploadImage,
-                        child: Container(
-                          height: 50,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(15),
-                            border: Border.all(color: c.border),
-                          ),
-                          child: Row(
-                            children: [
-                              Padding(
-                                padding: const EdgeInsets.all(6.0),
-                                child: Container(
-                                  height: 38,
-                                  width: 38,
-                                  decoration: BoxDecoration(
-                                    borderRadius: BorderRadius.circular(12),
-                                    color: kPrimaryVariant,
-                                  ),
-                                  child: _isUploading
-                                      ? const Padding(
-                                          padding: EdgeInsets.all(9),
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 2,
-                                            color: Colors.white,
-                                          ),
-                                        )
-                                      : const Icon(
-                                          Icons.file_upload_outlined,
-                                          color: Colors.white,
-                                          size: 20,
-                                        ),
-                                ),
-                              ),
-                              Expanded(
-                                child: Padding(
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 6,
-                                  ),
-                                  child: Text(
-                                    _imgUrl.isEmpty
-                                        ? 'Upload Group Image'
-                                        : 'Change Image',
-                                    overflow: TextOverflow.ellipsis,
-                                    style: GoogleFonts.josefinSans(
-                                      fontSize: 14,
-                                      color: c.textPrimary,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                            ],
+              if (_selectedUsers.isNotEmpty) ...[
+                const SizedBox(height: 14),
+                SizedBox(
+                  height: 36,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    itemCount: _selectedUsers.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    itemBuilder: (_, idx) {
+                      final uid = _selectedUsers.elementAt(idx);
+                      final label = _selectedNames[uid] ?? uid;
+                      return InputChip(
+                        backgroundColor: kPrimaryVariant,
+                        deleteIconColor: Colors.white70,
+                        side: BorderSide.none,
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(18),
+                        ),
+                        label: Text(
+                          label,
+                          style: GoogleFonts.josefinSans(
+                            color: Colors.white,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w500,
                           ),
                         ),
-                      ),
-                    ),
+                        onDeleted: () => _toggleUser(uid, label),
+                      );
+                    },
                   ),
-                  const SizedBox(width: 8),
-                  Material(
-                    borderRadius: BorderRadius.circular(15),
-                    color: kPrimaryVariant,
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(15),
-                      onTap: _createGroup,
-                      child: SizedBox(
-                        height: 50,
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(horizontal: 14),
-                          child: Row(
-                            children: [
-                              const Icon(
-                                Icons.task_alt,
-                                color: Color.fromARGB(255, 83, 247, 88),
-                                size: 20,
-                              ),
-                              const SizedBox(width: 8),
-                              Text(
-                                _selectedUsers.isEmpty
-                                    ? 'Done'
-                                    : 'Done (${_selectedUsers.length})',
-                                style: GoogleFonts.josefinSans(
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w600,
-                                  color: Colors.white,
-                                ),
-                              ),
-                            ],
+                ),
+              ],
+              const SizedBox(height: 14),
+              TextField(
+                controller: _searchController,
+                onChanged: _onSearchChanged,
+                cursorColor: c.textPrimary,
+                style: GoogleFonts.josefinSans(
+                  color: c.textPrimary,
+                  fontSize: 15,
+                ),
+                decoration: InputDecoration(
+                  prefixIcon: Icon(
+                    Icons.search_rounded,
+                    size: 21,
+                    color: c.textSecondary,
+                  ),
+                  suffixIcon: _searchController.text.isNotEmpty
+                      ? IconButton(
+                          icon: Icon(
+                            Icons.close_rounded,
+                            size: 18,
+                            color: c.textSecondary,
                           ),
-                        ),
-                      ),
-                    ),
+                          onPressed: () {
+                            _searchController.clear();
+                            setState(() {});
+                            _fetchAllUsers();
+                          },
+                        )
+                      : null,
+                  hintText: 'Search people to add',
+                  hintStyle: GoogleFonts.josefinSans(
+                    color: c.textSecondary,
+                    fontSize: 14,
                   ),
-                ],
-              ),
-            ),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              child: SizedBox(
-                height: 50,
-                child: TextField(
-                  controller: _searchController,
-                  onChanged: _filterList,
-                  cursorColor: kAccent,
-                  style: GoogleFonts.josefinSans(color: c.textPrimary),
-                  decoration: InputDecoration(
-                    prefixIcon: const Icon(Icons.search, size: 22),
-                    hintText: 'Search among the stars.....',
-                    hintStyle: GoogleFonts.josefinSans(
-                      letterSpacing: 1.4,
-                      color: c.textSecondary,
+                  contentPadding: const EdgeInsets.symmetric(vertical: 14),
+                  fillColor: c.surface,
+                  filled: true,
+                  enabledBorder: OutlineInputBorder(
+                    borderSide: BorderSide(color: c.border),
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  focusedBorder: OutlineInputBorder(
+                    borderSide: const BorderSide(
+                      color: kPrimaryVariant,
+                      width: 1.4,
                     ),
-                    fillColor: c.searchFill,
-                    filled: true,
-                    enabledBorder: OutlineInputBorder(
-                      borderSide: BorderSide(color: c.border),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
-                    focusedBorder: OutlineInputBorder(
-                      borderSide: const BorderSide(color: kPrimaryVariant),
-                      borderRadius: BorderRadius.circular(18),
-                    ),
+                    borderRadius: BorderRadius.circular(16),
                   ),
                 ),
               ),
-            ),
-            const SizedBox(height: 10),
-            if (count == null) ...[
-              const SizedBox(height: 100),
-              LottieBuilder.asset('assets/lotties/hello.json'),
-            ] else if (count == 0) ...[
-              const SizedBox(height: 140),
-              LottieBuilder.asset('assets/lotties/loader_cat.json'),
-            ] else
-              ListView.builder(
-                shrinkWrap: true,
-                physics: const NeverScrollableScrollPhysics(),
-                itemCount: users.length,
-                itemBuilder: (_, index) {
-                  final user = Map<String, dynamic>.from(users[index] as Map);
-                  final uid = user['user_id']?.toString() ?? '';
-                  final name = user['name']?.toString() ?? 'User';
-                  final pic = user['profile_pic']?.toString() ??
-                      AppConstants.defaultAvatarUrl;
-                  final isSelected = _selectedUsers.contains(uid);
-
-                  void toggleSelection() {
-                    HapticFeedback.selectionClick();
-                    setState(() {
-                      if (isSelected) {
-                        _selectedUsers.remove(uid);
-                      } else {
-                        _selectedUsers.add(uid);
-                      }
-                    });
-                  }
-
-                  return Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 8,
-                      vertical: 4,
-                    ),
-                    child: InkWell(
-                      borderRadius: BorderRadius.circular(15),
-                      onTap: toggleSelection,
-                      child: Container(
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(15),
-                          color: c.cardColor,
-                          border: Border.all(
-                            color: isSelected
-                                ? kPrimaryVariant
-                                : c.border.withValues(alpha: 0.6),
-                          ),
-                        ),
-                        width: double.infinity,
-                        height: 62,
-                        padding: const EdgeInsets.symmetric(horizontal: 10),
-                        child: Row(
-                          children: [
-                            UserAvatar(
-                              imageUrl: pic,
-                              size: 44,
-                              borderRadius: 12,
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                mainAxisAlignment: MainAxisAlignment.center,
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    name,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: GoogleFonts.josefinSans(
-                                      fontWeight: FontWeight.w600,
-                                      fontSize: 15,
-                                    ),
-                                  ),
-                                  Text(
-                                    uid,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: GoogleFonts.josefinSans(
-                                      color: kTextSecondary,
-                                      fontSize: 12,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ),
-                            Checkbox(
-                              activeColor:
-                                  const Color.fromARGB(255, 79, 182, 82),
-                              value: isSelected,
-                              onChanged: (_) => toggleSelection(),
-                            ),
-                          ],
-                        ),
+              const SizedBox(height: 18),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 4),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                  children: [
+                    Text(
+                      'Select Members',
+                      style: GoogleFonts.josefinSans(
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                        color: c.isDark ? c.textSecondary : kPrimaryVariant,
                       ),
                     ),
-                  );
-                },
+                    if (_selectedUsers.isNotEmpty)
+                      Text(
+                        '${_selectedUsers.length} selected',
+                        style: GoogleFonts.spaceGrotesk(
+                          fontSize: 12,
+                          color: c.textSecondary,
+                        ),
+                      ),
+                  ],
+                ),
               ),
-          ],
+              const SizedBox(height: 8),
+              if (count == null) ...[
+                const PeopleSkeletonList(circularTrailing: true),
+              ] else if (count == 0) ...[
+                const SizedBox(height: 80),
+                Center(
+                  child: Icon(
+                    Icons.person_search_outlined,
+                    size: 46,
+                    color: c.textSecondary.withValues(alpha: 0.75),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'No users found',
+                  textAlign: TextAlign.center,
+                  style: GoogleFonts.josefinSans(
+                    fontSize: 16,
+                    fontWeight: FontWeight.w500,
+                    color: c.textPrimary,
+                  ),
+                ),
+              ] else
+                Material(
+                  color: c.surface,
+                  borderRadius: BorderRadius.circular(16),
+                  clipBehavior: Clip.antiAlias,
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    physics: const NeverScrollableScrollPhysics(),
+                    itemCount: users.length,
+                    separatorBuilder: (_, __) => Divider(
+                      height: 1,
+                      thickness: 0.7,
+                      indent: 72,
+                      color: c.divider,
+                    ),
+                    itemBuilder: (_, index) {
+                      final user = Map<String, dynamic>.from(
+                        users[index] as Map,
+                      );
+                      final uid = user['user_id']?.toString() ?? '';
+                      final name = user['name']?.toString() ?? 'User';
+                      final pic = user['profile_pic']?.toString() ??
+                          AppConstants.defaultAvatarUrl;
+                      final isSelected = _selectedUsers.contains(uid);
+
+                      return InkWell(
+                        onTap: () => _toggleUser(uid, name),
+                        splashColor: kPrimaryVariant.withValues(alpha: 0.12),
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 11,
+                          ),
+                          child: Row(
+                            children: [
+                              UserAvatar(
+                                imageUrl: pic,
+                                size: 46,
+                                borderRadius: 14,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      name,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.josefinSans(
+                                        fontWeight: FontWeight.w500,
+                                        fontSize: 15,
+                                        color: c.textPrimary,
+                                      ),
+                                    ),
+                                    const SizedBox(height: 2),
+                                    Text(
+                                      uid,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.josefinSans(
+                                        color: c.textSecondary,
+                                        fontSize: 12.5,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(width: 10),
+                              AnimatedContainer(
+                                duration: const Duration(milliseconds: 160),
+                                width: 24,
+                                height: 24,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: isSelected
+                                      ? kPrimaryVariant
+                                      : Colors.transparent,
+                                  border: Border.all(
+                                    color: isSelected
+                                        ? kPrimaryVariant
+                                        : c.border,
+                                    width: 1.6,
+                                  ),
+                                ),
+                                child: isSelected
+                                    ? const Icon(
+                                        Icons.check_rounded,
+                                        size: 15,
+                                        color: Colors.white,
+                                      )
+                                    : null,
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+            ],
+          ),
         ),
       ),
     );

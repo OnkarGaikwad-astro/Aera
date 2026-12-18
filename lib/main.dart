@@ -171,7 +171,14 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           debugShowCheckedModeBanner: false,
           themeMode: isDark ? ThemeMode.dark : ThemeMode.light,
           theme: ThemeData.light().copyWith(
-            scaffoldBackgroundColor: const Color(0xFFF4F7FB),
+            scaffoldBackgroundColor: const Color(0xFFEEF3FA),
+            appBarTheme: const AppBarTheme(
+              backgroundColor: kTextHint,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              surfaceTintColor: Colors.transparent,
+            ),
             textTheme: GoogleFonts.outfitTextTheme(ThemeData.light().textTheme),
             pageTransitionsTheme: pageTransitions,
             snackBarTheme: SnackBarThemeData(
@@ -183,6 +190,13 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           ),
           darkTheme: ThemeData.dark().copyWith(
             scaffoldBackgroundColor: kBackground,
+            appBarTheme: const AppBarTheme(
+              backgroundColor: kSentMessage,
+              foregroundColor: Colors.white,
+              elevation: 0,
+              scrolledUnderElevation: 0,
+              surfaceTintColor: Colors.transparent,
+            ),
             textTheme: GoogleFonts.outfitTextTheme(ThemeData.dark().textTheme)
                 .apply(bodyColor: kTextPrimary, displayColor: kTextPrimary),
             pageTransitionsTheme: pageTransitions,

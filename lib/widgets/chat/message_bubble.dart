@@ -109,7 +109,7 @@ class MessageBubble extends StatelessWidget {
                         ? 'You'
                         : parsed.senderName,
                     quotedBody: parsed.quotedBody,
-                    accentColor: kAccent,
+                    accentColor: kPendingBubbleColor,
                     context: null,
                   ),
                   Padding(
@@ -452,14 +452,25 @@ class MessageBubble extends StatelessWidget {
     required BuildContext? context,
   }) {
     final quotedImg = MessageParser.parseImageMessage(quotedBody);
+    final c = context != null ? AppThemeColors.of(context) : null;
+    final bgColor = c == null
+        ? kSurface.withValues(alpha: 0.9)
+        : (c.isDark
+            ? kSurface.withValues(alpha: 0.85)
+            : Colors.white.withValues(alpha: 0.88));
+    final bodyColor = c == null
+        ? kTextPrimary.withValues(alpha: 0.92)
+        : c.textPrimary.withValues(alpha: 0.92);
+    final resolvedAccent =
+        c == null ? accentColor : (c.isDark ? kPendingBubbleColor : kPrimaryVariant);
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(11),
       child: Container(
         width: double.infinity,
         decoration: BoxDecoration(
-          color: kSurface.withValues(alpha: 0.92),
-          border: Border(left: BorderSide(color: accentColor, width: 3.5)),
+          color: bgColor,
+          border: Border(left: BorderSide(color: resolvedAccent, width: 3.5)),
         ),
         constraints: const BoxConstraints(maxHeight: 96),
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
@@ -471,7 +482,7 @@ class MessageBubble extends StatelessWidget {
               Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(Icons.reply_rounded, size: 12, color: accentColor),
+                  Icon(Icons.reply_rounded, size: 12, color: resolvedAccent),
                   const SizedBox(width: 4),
                   Flexible(
                     child: Text(
@@ -479,7 +490,7 @@ class MessageBubble extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.exo2(
                         fontSize: 12,
-                        color: accentColor,
+                        color: resolvedAccent,
                         fontWeight: FontWeight.w600,
                       ),
                     ),
@@ -509,7 +520,7 @@ class MessageBubble extends StatelessWidget {
                   overflow: TextOverflow.ellipsis,
                   style: GoogleFonts.josefinSans(
                     fontSize: 12.5,
-                    color: kTextPrimary.withValues(alpha: 0.9),
+                    color: bodyColor,
                   ),
                 ),
             ],
@@ -631,7 +642,8 @@ class MessageBubble extends StatelessWidget {
                       ],
                       _MenuActionTile(
                         icon: Icons.reply_rounded,
-                        iconColor: c.textPrimary,
+                        iconColor:
+                            c.isDark ? kPendingBubbleColor : kPrimaryVariant,
                         label: 'Reply',
                         onTap: () => Navigator.pop(dialogContext, 'reply'),
                       ),

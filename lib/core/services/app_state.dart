@@ -28,6 +28,14 @@ class AppState {
   final ValueNotifier<bool> readReceiptsEnabled = ValueNotifier<bool>(true);
   final ValueNotifier<bool> onlineStatusEnabled = ValueNotifier<bool>(true);
   final ValueNotifier<bool> typingIndicatorsEnabled = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> hapticsEnabled = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> enterToSend = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> autoDownloadMedia = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> inAppNotifications = ValueNotifier<bool>(true);
+  final ValueNotifier<Set<String>> pinnedChatIds =
+      ValueNotifier<Set<String>>({});
+  final ValueNotifier<Set<String>> mutedChatIds =
+      ValueNotifier<Set<String>>({});
 
   void loadFromCache() {
     final themeBox = Hive.box(AppConstants.hiveBoxTheme);
@@ -39,6 +47,20 @@ class AppState {
         (themeBox.get('onlineStatusEnabled') as bool?) ?? true;
     typingIndicatorsEnabled.value =
         (themeBox.get('typingIndicatorsEnabled') as bool?) ?? true;
+    hapticsEnabled.value = (themeBox.get('hapticsEnabled') as bool?) ?? true;
+    enterToSend.value = (themeBox.get('enterToSend') as bool?) ?? false;
+    autoDownloadMedia.value =
+        (themeBox.get('autoDownloadMedia') as bool?) ?? true;
+    inAppNotifications.value =
+        (themeBox.get('inAppNotifications') as bool?) ?? true;
+    final rawPinned = themeBox.get('pinnedChats');
+    if (rawPinned is List) {
+      pinnedChatIds.value = rawPinned.map((e) => e.toString()).toSet();
+    }
+    final rawMuted = themeBox.get('mutedChats');
+    if (rawMuted is List) {
+      mutedChatIds.value = rawMuted.map((e) => e.toString()).toSet();
+    }
 
     final apiBox = Hive.box(AppConstants.hiveBoxApiKeys);
     final rawKeys = apiBox.get('keys');
@@ -125,6 +147,43 @@ class AppState {
   void setTypingIndicatorsEnabled(bool value) {
     typingIndicatorsEnabled.value = value;
     Hive.box(AppConstants.hiveBoxTheme).put('typingIndicatorsEnabled', value);
+  }
+
+  void setHapticsEnabled(bool value) {
+    hapticsEnabled.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('hapticsEnabled', value);
+  }
+
+  void setEnterToSend(bool value) {
+    enterToSend.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('enterToSend', value);
+  }
+
+  void setAutoDownloadMedia(bool value) {
+    autoDownloadMedia.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('autoDownloadMedia', value);
+  }
+
+  void setInAppNotifications(bool value) {
+    inAppNotifications.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('inAppNotifications', value);
+  }
+
+  bool isChatPinned(String chatId) => pinnedChatIds.value.contains(chatId);
+  bool isChatMuted(String chatId) => mutedChatIds.value.contains(chatId);
+
+  void togglePinChat(String chatId) {
+    final next = Set<String>.from(pinnedChatIds.value);
+    if (!next.add(chatId)) next.remove(chatId);
+    pinnedChatIds.value = next;
+    Hive.box(AppConstants.hiveBoxTheme).put('pinnedChats', next.toList());
+  }
+
+  void toggleMuteChat(String chatId) {
+    final next = Set<String>.from(mutedChatIds.value);
+    if (!next.add(chatId)) next.remove(chatId);
+    mutedChatIds.value = next;
+    Hive.box(AppConstants.hiveBoxTheme).put('mutedChats', next.toList());
   }
 
   void updateContacts(Map<String, dynamic> data) {

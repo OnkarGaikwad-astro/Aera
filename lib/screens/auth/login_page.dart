@@ -1,3 +1,5 @@
+import 'dart:ui';
+
 import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
@@ -35,39 +37,83 @@ class _LoginPageState extends State<LoginPage> {
   }
 
   void _showSigningInDialog(String text) {
-    showDialog<void>(
+    showGeneralDialog<void>(
       context: context,
       barrierDismissible: false,
-      builder: (_) => Dialog(
-        backgroundColor: kSurface,
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(20),
-          side: const BorderSide(color: kInputBorder),
-        ),
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 22, horizontal: 24),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              SizedBox(
-                height: 80,
-                child: LottieBuilder.asset(
-                  'assets/lotties/Multiple_circles.json',
+      barrierLabel: 'Signing in',
+      barrierColor: Colors.black.withValues(alpha: 0.52),
+      transitionDuration: const Duration(milliseconds: 220),
+      pageBuilder: (_, __, ___) => PopScope(
+        canPop: false,
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 6, sigmaY: 6),
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(minWidth: 236),
+              child: Container(
+                decoration: BoxDecoration(
+                  gradient: const LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [kPrimary, kSurface],
+                  ),
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(color: kDivider, width: 1.1),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      blurRadius: 24,
+                      offset: const Offset(0, 12),
+                    ),
+                  ],
+                ),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 24,
+                  vertical: 14,
+                ),
+                child: Material(
+                  color: Colors.transparent,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 44,
+                        height: 44,
+                        child: LottieBuilder.asset(
+                          'assets/lotties/Multiple_circles.json',
+                        ),
+                      ),
+                      const SizedBox(width: 16),
+                      Text(
+                        text,
+                        style: GoogleFonts.josefinSans(
+                          fontSize: 16,
+                          color: kTextPrimary,
+                          fontWeight: FontWeight.w500,
+                          letterSpacing: 0.3,
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
               ),
-              const SizedBox(height: 10),
-              Text(
-                text,
-                style: GoogleFonts.josefinSans(
-                  fontSize: 15,
-                  color: Colors.white,
-                  fontWeight: FontWeight.w500,
-                ),
-              ),
-            ],
+            ),
           ),
         ),
       ),
+      transitionBuilder: (_, animation, __, child) {
+        final curved = CurvedAnimation(
+          parent: animation,
+          curve: Curves.easeOutCubic,
+        );
+        return FadeTransition(
+          opacity: curved,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.96, end: 1.0).animate(curved),
+            child: child,
+          ),
+        );
+      },
     );
   }
 
@@ -155,7 +201,7 @@ class _LoginPageState extends State<LoginPage> {
                         style: GoogleFonts.moiraiOne(
                           color: Colors.white,
                           fontSize: 52,
-                          fontWeight: FontWeight.w700,
+                          fontWeight: FontWeight.w500,
                           letterSpacing: 12,
                         ),
                       ),
@@ -226,7 +272,7 @@ class _LoginPageState extends State<LoginPage> {
                 style: GoogleFonts.josefinSans(
                   color: kBackground,
                   fontSize: 16,
-                  fontWeight: FontWeight.w700,
+                  fontWeight: FontWeight.w600,
                   letterSpacing: 0.4,
                 ),
               ),

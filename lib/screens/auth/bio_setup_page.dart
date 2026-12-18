@@ -118,7 +118,7 @@ class _BioSetupPageState extends State<BioSetupPage> {
                               style: GoogleFonts.moiraiOne(
                                 color: Colors.white,
                                 fontSize: 30,
-                                fontWeight: FontWeight.w700,
+                                fontWeight: FontWeight.w500,
                                 letterSpacing: 4,
                               ),
                             ),
@@ -132,9 +132,9 @@ class _BioSetupPageState extends State<BioSetupPage> {
                               child: Text(
                                 'Skip',
                                 style: GoogleFonts.josefinSans(
-                                  color: kAccent,
+                                  color: kTextSecondary,
                                   fontSize: 15,
-                                  fontWeight: FontWeight.w600,
+                                  fontWeight: FontWeight.w500,
                                 ),
                               ),
                             ),
@@ -146,7 +146,10 @@ class _BioSetupPageState extends State<BioSetupPage> {
                             padding: const EdgeInsets.all(3),
                             decoration: BoxDecoration(
                               shape: BoxShape.circle,
-                              border: Border.all(color: kAccent, width: 2),
+                              border: Border.all(
+                                color: kPrimaryVariant,
+                                width: 2,
+                              ),
                             ),
                             child: ClipOval(
                               child: Image.network(
@@ -177,7 +180,7 @@ class _BioSetupPageState extends State<BioSetupPage> {
                           style: GoogleFonts.josefinSans(
                             color: Colors.white,
                             fontSize: 24,
-                            fontWeight: FontWeight.w700,
+                            fontWeight: FontWeight.w600,
                           ),
                         ),
                         if (email.isNotEmpty) ...[
@@ -195,9 +198,11 @@ class _BioSetupPageState extends State<BioSetupPage> {
                         ],
                         const SizedBox(height: 14),
                         Center(
-                          child: LottieBuilder.asset(
-                            'assets/lotties/rocket_launch.json',
-                            height: 105,
+                          child: Lottie.network(
+                            'https://assets-v2.lottiefiles.com/a/25f9d55e-1174-11ee-9926-2b1a0243d950/xrdeIkqZCh.json',
+                            height: 120,
+                            errorBuilder: (_, __, ___) =>
+                                const SizedBox(height: 120),
                           ),
                         ),
                         const SizedBox(height: 14),
@@ -207,9 +212,9 @@ class _BioSetupPageState extends State<BioSetupPage> {
                             Text(
                               'Your Bio',
                               style: GoogleFonts.josefinSans(
-                                color: const Color(0xFFDCE6F5),
+                                color: kTextPrimary,
                                 fontSize: 14.5,
-                                fontWeight: FontWeight.w600,
+                                fontWeight: FontWeight.w500,
                               ),
                             ),
                             Text(
@@ -224,7 +229,7 @@ class _BioSetupPageState extends State<BioSetupPage> {
                         const SizedBox(height: 8),
                         TextField(
                           controller: _bioController,
-                          cursorColor: kAccent,
+                          cursorColor: kTextPrimary,
                           maxLines: 4,
                           minLines: 3,
                           maxLength: _maxBioLength,
@@ -238,12 +243,12 @@ class _BioSetupPageState extends State<BioSetupPage> {
                             counterText: '',
                             hintText: 'Tell people a little about yourself...',
                             hintStyle: GoogleFonts.josefinSans(
-                              color: kTextSecondary,
+                              color: kTextHint,
                               fontSize: 14,
                             ),
                             contentPadding: const EdgeInsets.all(16),
                             filled: true,
-                            fillColor: kSurface,
+                            fillColor: kInputBackground,
                             enabledBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(16),
                               borderSide: const BorderSide(color: kInputBorder),
@@ -251,8 +256,8 @@ class _BioSetupPageState extends State<BioSetupPage> {
                             focusedBorder: OutlineInputBorder(
                               borderRadius: BorderRadius.circular(16),
                               borderSide: const BorderSide(
-                                color: kAccent,
-                                width: 1.4,
+                                color: kPrimaryVariant,
+                                width: 1.6,
                               ),
                             ),
                           ),
@@ -265,11 +270,11 @@ class _BioSetupPageState extends State<BioSetupPage> {
                             final selected =
                                 _bioController.text.trim() == preset;
                             return ActionChip(
-                              backgroundColor: selected
-                                  ? kAccent.withValues(alpha: 0.18)
-                                  : kSurface,
+                              backgroundColor:
+                                  selected ? kPrimaryVariant : kSurface,
                               side: BorderSide(
-                                color: selected ? kAccent : kInputBorder,
+                                color:
+                                    selected ? kSentBubbleColor : kInputBorder,
                               ),
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(20),
@@ -277,11 +282,9 @@ class _BioSetupPageState extends State<BioSetupPage> {
                               label: Text(
                                 preset,
                                 style: GoogleFonts.josefinSans(
-                                  color: selected
-                                      ? kAccent
-                                      : const Color(0xFFDCE6F5),
+                                  color: selected ? Colors.white : kTextPrimary,
                                   fontSize: 12.5,
-                                  fontWeight: FontWeight.w500,
+                                  fontWeight: FontWeight.w400,
                                 ),
                               ),
                               onPressed: () => _applyQuickBio(preset),
@@ -294,8 +297,8 @@ class _BioSetupPageState extends State<BioSetupPage> {
                           height: 54,
                           child: ElevatedButton(
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: kAccent,
-                              foregroundColor: kBackground,
+                              backgroundColor: kPrimaryVariant,
+                              foregroundColor: Colors.white,
                               elevation: 3,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(16),
@@ -308,15 +311,15 @@ class _BioSetupPageState extends State<BioSetupPage> {
                                     width: 20,
                                     child: CircularProgressIndicator(
                                       strokeWidth: 2.2,
-                                      color: kBackground,
+                                      color: Colors.white,
                                     ),
                                   )
                                 : Text(
                                     'Continue to Aera',
                                     style: GoogleFonts.josefinSans(
-                                      color: kBackground,
+                                      color: Colors.white,
                                       fontSize: 16,
-                                      fontWeight: FontWeight.w700,
+                                      fontWeight: FontWeight.w600,
                                       letterSpacing: 0.5,
                                     ),
                                   ),

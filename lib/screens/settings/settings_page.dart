@@ -5,6 +5,7 @@ import 'package:aera/core/services/media_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
 import 'package:aera/screens/auth/login_page.dart';
+import 'package:aera/screens/settings/about_developer_page.dart';
 import 'package:aera/widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -25,11 +26,15 @@ class _SettingsPageState extends State<SettingsPage> {
   final TextEditingController _bioController = TextEditingController();
 
   bool _isUploadingAvatar = false;
+  bool _isSyncing = false;
+  String _displayName = '';
+  String _bio = '';
 
   @override
   void initState() {
     super.initState();
-    _nameController.text = AuthService.instance.currentDisplayName;
+    _displayName = AuthService.instance.currentDisplayName;
+    _nameController.text = _displayName;
     _loadBio();
   }
 
@@ -45,8 +50,10 @@ class _SettingsPageState extends State<SettingsPage> {
     if (email == null) return;
     final userRow = await chatApi.getUser(email);
     if (!mounted) return;
+    final loadedBio = userRow?['bio']?.toString() ?? '';
     setState(() {
-      _bioController.text = userRow?['bio']?.toString() ?? '';
+      _bio = loadedBio;
+      _bioController.text = loadedBio;
     });
   }
 
@@ -89,12 +96,17 @@ class _SettingsPageState extends State<SettingsPage> {
     final bio = _bioController.text.trim();
     if (name.isEmpty) return;
 
-    FocusScope.of(context).unfocus();
+    setState(() {
+      _displayName = name;
+      _bio = bio;
+    });
+
     await SyncQueueService.instance.enqueueUpdateProfile(
       email: email,
       name: name,
       bio: bio,
     );
+
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(
@@ -103,6 +115,132 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
       );
     }
+  }
+
+  Future<void> _syncNow() async {
+    if (_isSyncing) return;
+    HapticFeedback.selectionClick();
+    setState(() => _isSyncing = true);
+    try {
+      await SyncQueueService.instance.flushQueue();
+      final email = AuthService.instance.currentEmail;
+      if (email != null) {
+        final contacts = await chatApi.getUserContacts(email);
+        AppState.instance.updateContacts(contacts);
+        final chats = await chatApi.getAllChatsFormatted(email);
+        AppState.instance.mergeAllChats(chats);
+      }
+      if (mounted) {
+        ScaffoldMessenger.of(context).showSnackBar(
+          const SnackBar(
+            content: Text('Messages and contacts synced'),
+            duration: Duration(seconds: 1),
+          ),
+        );
+      }
+    } finally {
+      if (mounted) setState(() => _isSyncing = false);
+    }
+  }
+
+  void _openEditProfileSheet() {
+    final c = AppThemeColors.of(context);
+    _nameController.text = _displayName;
+    _bioController.text = _bio;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetContext) {
+        return Padding(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            14,
+            20,
+            MediaQuery.of(sheetContext).viewInsets.bottom + 24,
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: c.border,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Edit Profile',
+                style: GoogleFonts.josefinSans(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: c.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 16),
+              TextField(
+                controller: _nameController,
+                textCapitalization: TextCapitalization.words,
+                style: GoogleFonts.josefinSans(color: c.textPrimary),
+                decoration: _inputDecoration(
+                  c,
+                  'Display Name',
+                  Icons.person_outline,
+                ),
+              ),
+              const SizedBox(height: 12),
+              TextField(
+                controller: _bioController,
+                maxLines: 3,
+                minLines: 2,
+                maxLength: 120,
+                textCapitalization: TextCapitalization.sentences,
+                style: GoogleFonts.josefinSans(color: c.textPrimary),
+                decoration: _inputDecoration(
+                  c,
+                  'Bio',
+                  Icons.info_outline_rounded,
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                height: 48,
+                child: ElevatedButton(
+                  onPressed: () {
+                    Navigator.pop(sheetContext);
+                    _saveProfile();
+                  },
+                  style: ElevatedButton.styleFrom(
+                    backgroundColor: kPrimaryVariant,
+                    foregroundColor: Colors.white,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                  ),
+                  child: Text(
+                    'Save Changes',
+                    style: GoogleFonts.josefinSans(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+      },
+    );
   }
 
   Future<void> _clearCache() async {
@@ -124,6 +262,7 @@ class _SettingsPageState extends State<SettingsPage> {
       AppState.instance.mergeAllChats(chats);
     }
     if (mounted) {
+      setState(() {});
       ScaffoldMessenger.of(context).showSnackBar(
         const SnackBar(content: Text('Local cache cleared and synced')),
       );
@@ -191,7 +330,9 @@ class _SettingsPageState extends State<SettingsPage> {
             child: Text(
               confirmLabel,
               style: GoogleFonts.josefinSans(
-                color: isDestructive ? const Color(0xFFD96B6B) : kAccent,
+                color: isDestructive
+                    ? const Color(0xFFD96B6B)
+                    : kPrimaryVariant,
                 fontWeight: FontWeight.w600,
               ),
             ),
@@ -253,7 +394,10 @@ class _SettingsPageState extends State<SettingsPage> {
             onPressed: () => Navigator.pop(ctx),
             child: Text(
               'Close',
-              style: GoogleFonts.josefinSans(color: kAccent),
+              style: GoogleFonts.josefinSans(
+                color: c.textPrimary,
+                fontWeight: FontWeight.w500,
+              ),
             ),
           ),
         ],
@@ -266,154 +410,157 @@ class _SettingsPageState extends State<SettingsPage> {
     final c = AppThemeColors.of(context);
     final photoUrl = AuthService.instance.currentPhotoUrl;
     final email = AuthService.instance.currentEmail ?? '';
+    final chatCount =
+        (AppState.instance.allChats.value['chats'] as Map?)?.length ?? 0;
+    final contactCount =
+        (AppState.instance.contacts.value['contact_count'] as int?) ?? 0;
+    final pendingSync = SyncQueueService.instance.pendingCount;
 
     return Scaffold(
+      backgroundColor: c.isDark ? kBackground : const Color(0xFFEEF3FA),
       appBar: AppBar(
         backgroundColor: c.appBar,
+        foregroundColor: Colors.white,
+        elevation: 0,
+        scrolledUnderElevation: 0,
+        bottom: appBarDivider(context),
         leading: IconButton(
           onPressed: () => Navigator.pop(context),
-          icon: const Icon(Icons.arrow_back_ios_new_rounded),
+          icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
         ),
         title: Text(
           'Settings',
           style: GoogleFonts.josefinSans(
-            letterSpacing: 2,
+            fontSize: 18,
             fontWeight: FontWeight.w500,
           ),
         ),
         centerTitle: true,
       ),
       body: ListView(
-        padding: const EdgeInsets.all(14),
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 22, 16, 32),
         children: [
-          _SectionCard(
-            title: 'Profile',
+          // Profile Header
+          Column(
             children: [
+              Stack(
+                children: [
+                  UserAvatar(
+                    imageUrl: photoUrl,
+                    size: 86,
+                    borderRadius: 26,
+                  ),
+                  Positioned(
+                    right: -2,
+                    bottom: -2,
+                    child: GestureDetector(
+                      onTap: _isUploadingAvatar ? null : _changeAvatar,
+                      child: Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: kPrimaryVariant,
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(
+                            color: c.isDark
+                                ? kBackground
+                                : const Color(0xFFF3F6FB),
+                            width: 2,
+                          ),
+                        ),
+                        child: _isUploadingAvatar
+                            ? const SizedBox(
+                                width: 13,
+                                height: 13,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 1.6,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.camera_alt_rounded,
+                                size: 14,
+                                color: Colors.white,
+                              ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 14),
+              Text(
+                _displayName,
+                textAlign: TextAlign.center,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: GoogleFonts.josefinSans(
+                  fontSize: 21,
+                  fontWeight: FontWeight.w600,
+                  color: c.textPrimary,
+                ),
+              ),
+              if (email.isNotEmpty) ...[
+                const SizedBox(height: 3),
+                Text(
+                  email,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.spaceGrotesk(
+                    fontSize: 12.5,
+                    color: c.textSecondary,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 8),
               Padding(
-                padding: const EdgeInsets.all(12),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        Stack(
-                          children: [
-                            UserAvatar(
-                              imageUrl: photoUrl,
-                              size: 64,
-                              borderRadius: 16,
-                            ),
-                            Positioned(
-                              right: -2,
-                              bottom: -2,
-                              child: GestureDetector(
-                                onTap: _isUploadingAvatar ? null : _changeAvatar,
-                                child: Container(
-                                  padding: const EdgeInsets.all(5),
-                                  decoration: BoxDecoration(
-                                    color: kPrimaryVariant,
-                                    borderRadius: BorderRadius.circular(10),
-                                    border: Border.all(
-                                      color: c.surface,
-                                      width: 1.5,
-                                    ),
-                                  ),
-                                  child: _isUploadingAvatar
-                                      ? const SizedBox(
-                                          width: 12,
-                                          height: 12,
-                                          child: CircularProgressIndicator(
-                                            strokeWidth: 1.5,
-                                            color: Colors.white,
-                                          ),
-                                        )
-                                      : const Icon(
-                                          Icons.camera_alt_rounded,
-                                          size: 13,
-                                          color: Colors.white,
-                                        ),
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        const SizedBox(width: 14),
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                AuthService.instance.currentDisplayName,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.josefinSans(
-                                  fontSize: 16,
-                                  fontWeight: FontWeight.w600,
-                                  color: c.textPrimary,
-                                ),
-                              ),
-                              const SizedBox(height: 3),
-                              Text(
-                                email,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.spaceGrotesk(
-                                  fontSize: 12,
-                                  color: c.textSecondary,
-                                ),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
-                    TextField(
-                      controller: _nameController,
-                      style: GoogleFonts.josefinSans(color: c.textPrimary),
-                      decoration: _inputDecoration(
-                        c,
-                        'Display Name',
-                        Icons.person_outline,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    TextField(
-                      controller: _bioController,
-                      maxLines: 2,
-                      style: GoogleFonts.josefinSans(color: c.textPrimary),
-                      decoration: _inputDecoration(
-                        c,
-                        'Bio',
-                        Icons.info_outline_rounded,
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    SizedBox(
-                      width: double.infinity,
-                      child: ElevatedButton(
-                        onPressed: _saveProfile,
-                        style: ElevatedButton.styleFrom(
-                          backgroundColor: kPrimaryVariant,
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(12),
-                          ),
-                          padding: const EdgeInsets.symmetric(vertical: 11),
-                        ),
-                        child: Text(
-                          'Save Profile',
-                          style: GoogleFonts.josefinSans(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Text(
+                  _bio.isNotEmpty ? _bio : 'No bio added yet',
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.josefinSans(
+                    fontSize: 13.5,
+                    color: _bio.isNotEmpty ? c.textSecondary : kTextHint,
+                    fontStyle:
+                        _bio.isNotEmpty ? FontStyle.normal : FontStyle.italic,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              OutlinedButton.icon(
+                onPressed: _openEditProfileSheet,
+                icon: Icon(
+                  Icons.edit_outlined,
+                  size: 16,
+                  color: c.textPrimary,
+                ),
+                label: Text(
+                  'Edit Profile',
+                  style: GoogleFonts.josefinSans(
+                    color: c.textPrimary,
+                    fontSize: 13.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+                style: OutlinedButton.styleFrom(
+                  backgroundColor: c.surface,
+                  side: BorderSide(color: c.border),
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(20),
+                  ),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 8,
+                  ),
                 ),
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          _SectionCard(
-            title: 'Appearance & Audio',
+          const SizedBox(height: 26),
+          _SettingsGroup(
+            title: 'Appearance & Sound',
             children: [
               ValueListenableBuilder<bool>(
                 valueListenable: AppState.instance.isDark,
@@ -425,7 +572,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   onChanged: (val) => AppState.instance.setThemeDark(val),
                 ),
               ),
-              Divider(height: 1, thickness: 0.8, color: c.divider),
+              const _GroupDivider(),
               ValueListenableBuilder<bool>(
                 valueListenable: AppState.instance.soundEnabled,
                 builder: (_, sound, _) => _SwitchSettingTile(
@@ -436,11 +583,49 @@ class _SettingsPageState extends State<SettingsPage> {
                   onChanged: AppState.instance.setSoundEnabled,
                 ),
               ),
+              const _GroupDivider(),
+              ValueListenableBuilder<bool>(
+                valueListenable: AppState.instance.hapticsEnabled,
+                builder: (_, haptics, _) => _SwitchSettingTile(
+                  icon: Icons.vibration_rounded,
+                  title: 'Haptic Feedback',
+                  subtitle: 'Subtle vibration on taps and gestures',
+                  value: haptics,
+                  onChanged: AppState.instance.setHapticsEnabled,
+                ),
+              ),
             ],
           ),
-          const SizedBox(height: 14),
-          _SectionCard(
-            title: 'Privacy & Messaging',
+          const SizedBox(height: 18),
+          _SettingsGroup(
+            title: 'Chats & Media',
+            children: [
+              ValueListenableBuilder<bool>(
+                valueListenable: AppState.instance.enterToSend,
+                builder: (_, enterSend, _) => _SwitchSettingTile(
+                  icon: Icons.keyboard_return_rounded,
+                  title: 'Enter Key Sends',
+                  subtitle: 'Send messages directly from keyboard',
+                  value: enterSend,
+                  onChanged: AppState.instance.setEnterToSend,
+                ),
+              ),
+              const _GroupDivider(),
+              ValueListenableBuilder<bool>(
+                valueListenable: AppState.instance.autoDownloadMedia,
+                builder: (_, autoDl, _) => _SwitchSettingTile(
+                  icon: Icons.photo_library_outlined,
+                  title: 'Auto-Download Media',
+                  subtitle: 'Load shared photos automatically in chats',
+                  value: autoDl,
+                  onChanged: AppState.instance.setAutoDownloadMedia,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          _SettingsGroup(
+            title: 'Privacy',
             children: [
               ValueListenableBuilder<bool>(
                 valueListenable: AppState.instance.onlineStatusEnabled,
@@ -459,7 +644,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   },
                 ),
               ),
-              Divider(height: 1, thickness: 0.8, color: c.divider),
+              const _GroupDivider(),
               ValueListenableBuilder<bool>(
                 valueListenable: AppState.instance.readReceiptsEnabled,
                 builder: (_, receipts, _) => _SwitchSettingTile(
@@ -470,7 +655,7 @@ class _SettingsPageState extends State<SettingsPage> {
                   onChanged: AppState.instance.setReadReceiptsEnabled,
                 ),
               ),
-              Divider(height: 1, thickness: 0.8, color: c.divider),
+              const _GroupDivider(),
               ValueListenableBuilder<bool>(
                 valueListenable: AppState.instance.typingIndicatorsEnabled,
                 builder: (_, typing, _) => _SwitchSettingTile(
@@ -483,28 +668,65 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          _SectionCard(
-            title: 'Notifications & Storage',
+          const SizedBox(height: 18),
+          _SettingsGroup(
+            title: 'Notifications & Sync',
             children: [
+              ValueListenableBuilder<bool>(
+                valueListenable: AppState.instance.inAppNotifications,
+                builder: (_, inApp, _) => _SwitchSettingTile(
+                  icon: Icons.notifications_active_outlined,
+                  title: 'In-App Alerts',
+                  subtitle: 'Show incoming message banners while active',
+                  value: inApp,
+                  onChanged: AppState.instance.setInAppNotifications,
+                ),
+              ),
+              const _GroupDivider(),
               _TapSettingTile(
-                icon: Icons.notifications_none_rounded,
-                title: 'System Notification Settings',
+                icon: Icons.tune_rounded,
+                title: 'System Notifications',
                 subtitle: 'Manage OS push notification permissions',
                 onTap: () => openAppSettings(),
               ),
-              Divider(height: 1, thickness: 0.8, color: c.divider),
+              const _GroupDivider(),
+              _TapSettingTile(
+                icon: Icons.sync_rounded,
+                title: 'Sync Messages Now',
+                subtitle: _isSyncing
+                    ? 'Syncing...'
+                    : (pendingSync > 0
+                        ? '$pendingSync queued item${pendingSync == 1 ? '' : 's'} waiting'
+                        : 'All messages synced'),
+                onTap: _syncNow,
+              ),
+              const _GroupDivider(),
               _TapSettingTile(
                 icon: Icons.cleaning_services_outlined,
                 title: 'Clear Local Cache',
-                subtitle: 'Free local storage and re-sync from server',
+                subtitle: '$chatCount chats • $contactCount contacts cached',
                 onTap: _clearCache,
               ),
             ],
           ),
-          const SizedBox(height: 14),
-          _SectionCard(
-            title: 'About & Account',
+          const SizedBox(height: 18),
+          _CreatorCard(
+            onCopyLink: (label, url) async {
+              HapticFeedback.lightImpact();
+              final messenger = ScaffoldMessenger.of(context);
+              await Clipboard.setData(ClipboardData(text: url));
+              if (!mounted) return;
+              messenger.showSnackBar(
+                SnackBar(
+                  content: Text('$label copied: $url'),
+                  duration: const Duration(seconds: 2),
+                ),
+              );
+            },
+          ),
+          const SizedBox(height: 18),
+          _SettingsGroup(
+            title: 'Account & Info',
             children: [
               _TapSettingTile(
                 icon: Icons.info_outline_rounded,
@@ -512,7 +734,7 @@ class _SettingsPageState extends State<SettingsPage> {
                 subtitle: 'Version 1.0.0',
                 onTap: _showAboutDialog,
               ),
-              Divider(height: 1, thickness: 0.8, color: c.divider),
+              const _GroupDivider(),
               _TapSettingTile(
                 icon: Icons.logout_rounded,
                 title: 'Sign Out',
@@ -523,7 +745,6 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
             ],
           ),
-          const SizedBox(height: 24),
         ],
       ),
     );
@@ -541,22 +762,278 @@ class _SettingsPageState extends State<SettingsPage> {
       filled: true,
       fillColor: c.inputBg,
       enabledBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
+        borderRadius: BorderRadius.circular(14),
         borderSide: BorderSide(color: c.border),
       ),
       focusedBorder: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(12),
-        borderSide: const BorderSide(color: kPrimaryVariant),
+        borderRadius: BorderRadius.circular(14),
+        borderSide: const BorderSide(color: kPrimaryVariant, width: 1.4),
       ),
     );
   }
 }
 
-class _SectionCard extends StatelessWidget {
+class _CreatorCard extends StatelessWidget {
+  final Future<void> Function(String label, String url) onCopyLink;
+
+  const _CreatorCard({required this.onCopyLink});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppThemeColors.of(context);
+    final accent = c.isDark ? kPendingBubbleColor : kPrimaryVariant;
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        Padding(
+          padding: const EdgeInsets.only(left: 10, bottom: 8),
+          child: Text(
+            'Creator & Developer',
+            style: GoogleFonts.josefinSans(
+              fontSize: 13,
+              fontWeight: FontWeight.w600,
+              color: c.isDark ? c.textSecondary : kPrimaryVariant,
+            ),
+          ),
+        ),
+        Container(
+          padding: const EdgeInsets.all(16),
+          decoration: BoxDecoration(
+            color: c.surface,
+            borderRadius: BorderRadius.circular(16),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: 56,
+                    height: 56,
+                    padding: const EdgeInsets.all(2),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(16),
+                      border: Border.all(color: kPrimaryVariant, width: 1.6),
+                    ),
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(14),
+                      child: Image.asset(
+                        'assets/images/Onkar_Proff.png',
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, __, ___) => Icon(
+                          Icons.person_rounded,
+                          color: c.textSecondary,
+                          size: 28,
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                'Onkar Gaikwad',
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.josefinSans(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w600,
+                                  color: c.textPrimary,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                                vertical: 2,
+                              ),
+                              decoration: BoxDecoration(
+                                color: accent.withValues(alpha: 0.15),
+                                borderRadius: BorderRadius.circular(6),
+                              ),
+                              child: Text(
+                                'IIT Gandhinagar',
+                                style: GoogleFonts.spaceGrotesk(
+                                  fontSize: 9.5,
+                                  fontWeight: FontWeight.w600,
+                                  color: accent,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          'Developer · AI Student',
+                          style: GoogleFonts.josefinSans(
+                            fontSize: 12.5,
+                            color: c.textSecondary,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                "Hey! I'm Onkar 👋 AI student at IIT Gandhinagar who loves building apps, experimenting with AI, and turning random ideas into actual projects.",
+                style: GoogleFonts.josefinSans(
+                  fontSize: 13,
+                  height: 1.45,
+                  color: c.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 14),
+              InkWell(
+                onTap: () {
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => const AboutDeveloperPage(),
+                    ),
+                  );
+                },
+                borderRadius: BorderRadius.circular(12),
+                child: Container(
+                  width: double.infinity,
+                  padding: const EdgeInsets.symmetric(
+                    vertical: 10,
+                    horizontal: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    color: kPrimaryVariant.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: kPrimaryVariant.withValues(alpha: 0.35),
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(Icons.badge_outlined, size: 16, color: accent),
+                      const SizedBox(width: 6),
+                      Text(
+                        'About Developer & Full Story',
+                        style: GoogleFonts.josefinSans(
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                          color: accent,
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.arrow_forward_rounded,
+                        size: 14,
+                        color: accent,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 10),
+              Row(
+                children: [
+                  Expanded(
+                    child: _CreatorMiniLink(
+                      icon: Icons.code_rounded,
+                      label: 'GitHub',
+                      onTap: () => onCopyLink(
+                        'GitHub',
+                        'https://github.com/OnkarGaikwad-astro',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _CreatorMiniLink(
+                      icon: Icons.language_rounded,
+                      label: 'Portfolio',
+                      onTap: () => onCopyLink(
+                        'Portfolio',
+                        'https://astronkar.in',
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  Expanded(
+                    child: _CreatorMiniLink(
+                      icon: Icons.work_outline_rounded,
+                      label: 'LinkedIn',
+                      onTap: () => onCopyLink(
+                        'LinkedIn',
+                        'https://www.linkedin.com/in/onk4r/',
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _CreatorMiniLink extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  const _CreatorMiniLink({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppThemeColors.of(context);
+    return Material(
+      color: c.inputBg,
+      borderRadius: BorderRadius.circular(11),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 9),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(11),
+            border: Border.all(color: c.border),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 15, color: c.textPrimary),
+              const SizedBox(width: 5),
+              Text(
+                label,
+                style: GoogleFonts.josefinSans(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: c.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _SettingsGroup extends StatelessWidget {
   final String title;
   final List<Widget> children;
 
-  const _SectionCard({required this.title, required this.children});
+  const _SettingsGroup({required this.title, required this.children});
 
   @override
   Widget build(BuildContext context) {
@@ -565,26 +1042,38 @@ class _SectionCard extends StatelessWidget {
       crossAxisAlignment: CrossAxisAlignment.start,
       children: [
         Padding(
-          padding: const EdgeInsets.only(left: 6, bottom: 6),
+          padding: const EdgeInsets.only(left: 10, bottom: 8),
           child: Text(
-            title.toUpperCase(),
-            style: GoogleFonts.spaceGrotesk(
-              fontSize: 11,
-              letterSpacing: 1.4,
+            title,
+            style: GoogleFonts.josefinSans(
+              fontSize: 13,
               fontWeight: FontWeight.w600,
-              color: c.textSecondary,
+              color: c.isDark ? c.textSecondary : kPrimaryVariant,
             ),
           ),
         ),
-        Container(
-          decoration: BoxDecoration(
-            color: c.surface,
-            borderRadius: BorderRadius.circular(16),
-            border: Border.all(color: c.border),
-          ),
+        Material(
+          color: c.surface,
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
           child: Column(children: children),
         ),
       ],
+    );
+  }
+}
+
+class _GroupDivider extends StatelessWidget {
+  const _GroupDivider();
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppThemeColors.of(context);
+    return Divider(
+      height: 1,
+      thickness: 0.7,
+      indent: 54,
+      color: c.divider,
     );
   }
 }
@@ -608,19 +1097,13 @@ class _SwitchSettingTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AppThemeColors.of(context);
     return SwitchListTile(
-      secondary: Container(
-        padding: const EdgeInsets.all(7),
-        decoration: BoxDecoration(
-          color: c.inputBg,
-          borderRadius: BorderRadius.circular(9),
-        ),
-        child: Icon(icon, size: 19, color: c.textPrimary),
-      ),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
+      secondary: Icon(icon, size: 21, color: c.textSecondary),
       title: Text(
         title,
         style: GoogleFonts.josefinSans(
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
+          fontSize: 14.5,
+          fontWeight: FontWeight.w500,
           color: c.textPrimary,
         ),
       ),
@@ -629,6 +1112,7 @@ class _SwitchSettingTile extends StatelessWidget {
         style: GoogleFonts.josefinSans(fontSize: 12, color: c.textSecondary),
       ),
       value: value,
+      activeThumbColor: Colors.white,
       activeTrackColor: kPrimaryVariant,
       onChanged: onChanged,
     );
@@ -656,20 +1140,14 @@ class _TapSettingTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AppThemeColors.of(context);
     return ListTile(
+      contentPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 2),
       onTap: onTap,
-      leading: Container(
-        padding: const EdgeInsets.all(7),
-        decoration: BoxDecoration(
-          color: c.inputBg,
-          borderRadius: BorderRadius.circular(9),
-        ),
-        child: Icon(icon, size: 19, color: iconColor ?? c.textPrimary),
-      ),
+      leading: Icon(icon, size: 21, color: iconColor ?? c.textSecondary),
       title: Text(
         title,
         style: GoogleFonts.josefinSans(
-          fontSize: 14,
-          fontWeight: FontWeight.w600,
+          fontSize: 14.5,
+          fontWeight: FontWeight.w500,
           color: textColor ?? c.textPrimary,
         ),
       ),

@@ -44,6 +44,7 @@ class _GroupChatPageState extends State<GroupChatPage>
   Timer? _autoSyncTimer;
 
   String _groupName = 'Group';
+  int _memberCount = 0;
   bool _otherUserTyping = false;
   File? _selectedImage;
   int? _replyIndex;
@@ -58,6 +59,7 @@ class _GroupChatPageState extends State<GroupChatPage>
     _myName = AuthService.instance.currentDisplayName;
 
     _resolveGroupName();
+    _loadMemberCount();
     chatApi.setOnline();
     _initRealtime();
     _syncNewMessages();
@@ -74,6 +76,13 @@ class _GroupChatPageState extends State<GroupChatPage>
     if (contact != null && contact['name'] != null) {
       _groupName = contact['name'].toString();
     }
+  }
+
+  Future<void> _loadMemberCount() async {
+    try {
+      final members = await chatApi.getGroupMembers(widget.chatId);
+      if (mounted) setState(() => _memberCount = members.length);
+    } catch (_) {}
   }
 
   void _initRealtime() {
@@ -390,7 +399,8 @@ class _GroupChatPageState extends State<GroupChatPage>
 
   @override
   Widget build(BuildContext context) {
-    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final c = AppThemeColors.of(context);
+    final isDark = c.isDark;
 
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
@@ -403,10 +413,14 @@ class _GroupChatPageState extends State<GroupChatPage>
               _refreshContacts();
               Navigator.pop(context);
             },
-            icon: const Icon(Icons.arrow_back_ios_new_rounded),
+            icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
           ),
-          leadingWidth: 30,
+          leadingWidth: 36,
           backgroundColor: isDark ? kSentMessage : kTextHint,
+          foregroundColor: Colors.white,
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          bottom: appBarDivider(context),
           title: ValueListenableBuilder<Map<String, dynamic>>(
             valueListenable: AppState.instance.contacts,
             builder: (_, _, _) {
@@ -440,14 +454,35 @@ class _GroupChatPageState extends State<GroupChatPage>
                     ),
                     const SizedBox(width: 10),
                     Expanded(
-                      child: Text(
-                        name,
-                        overflow: TextOverflow.ellipsis,
-                        style: GoogleFonts.josefinSans(
-                          fontWeight: FontWeight.w300,
-                          fontSize: 23,
-                          color: isDark ? Colors.white : Colors.black,
-                        ),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            name,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.josefinSans(
+                              fontWeight: FontWeight.w500,
+                              fontSize: 18.5,
+                              color: Colors.white,
+                            ),
+                          ),
+                          Text(
+                            _otherUserTyping
+                                ? 'Typing...'
+                                : (_memberCount > 0
+                                    ? '$_memberCount member${_memberCount == 1 ? '' : 's'} • Tap for info'
+                                    : 'Tap for group info'),
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.spaceGrotesk(
+                              fontSize: 11,
+                              color: _otherUserTyping
+                                  ? const Color(0xFF4ADE80)
+                                  : Colors.white70,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ],
@@ -457,11 +492,13 @@ class _GroupChatPageState extends State<GroupChatPage>
           ),
           actions: [
             PopupMenuButton<String>(
-              color: kSurface,
-              elevation: 12,
+              icon: const Icon(Icons.more_vert_rounded, size: 22),
+              offset: const Offset(0, 46),
+              color: c.surface,
+              elevation: 6,
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(16),
-                side: const BorderSide(color: kInputBorder),
+                side: BorderSide(color: c.border),
               ),
               popUpAnimationStyle: const AnimationStyle(
                 duration: Duration(milliseconds: 140),
@@ -474,6 +511,9 @@ class _GroupChatPageState extends State<GroupChatPage>
                       builder: (_) => GroupInfoPage(chatId: widget.chatId),
                     ),
                   );
+                } else if (value == 'sync') {
+                  await _syncNewMessages();
+                  await SyncQueueService.instance.flushQueue();
                 } else if (value == 'copy_code') {
                   final messenger = ScaffoldMessenger.of(context);
                   await Clipboard.setData(ClipboardData(text: widget.chatId));
@@ -496,15 +536,38 @@ class _GroupChatPageState extends State<GroupChatPage>
                   value: 'info',
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.info_outline_rounded,
                         size: 18,
-                        color: kTextPrimary,
+                        color: c.textPrimary,
                       ),
                       const SizedBox(width: 10),
                       Text(
                         'Group Info',
-                        style: GoogleFonts.josefinSans(color: kTextPrimary),
+                        style: GoogleFonts.josefinSans(
+                          color: c.textPrimary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'sync',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.sync_rounded,
+                        size: 18,
+                        color: c.textPrimary,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Sync Messages',
+                        style: GoogleFonts.josefinSans(
+                          color: c.textPrimary,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ],
                   ),
@@ -513,15 +576,18 @@ class _GroupChatPageState extends State<GroupChatPage>
                   value: 'copy_code',
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.copy_rounded,
                         size: 18,
-                        color: kTextPrimary,
+                        color: c.textPrimary,
                       ),
                       const SizedBox(width: 10),
                       Text(
                         'Copy Group Code',
-                        style: GoogleFonts.josefinSans(color: kTextPrimary),
+                        style: GoogleFonts.josefinSans(
+                          color: c.textPrimary,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ],
                   ),
@@ -531,15 +597,18 @@ class _GroupChatPageState extends State<GroupChatPage>
                   value: 'clear',
                   child: Row(
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.cleaning_services_outlined,
                         size: 18,
-                        color: kTextSecondary,
+                        color: c.textSecondary,
                       ),
                       const SizedBox(width: 10),
                       Text(
                         'Clear Chat',
-                        style: GoogleFonts.josefinSans(color: kTextSecondary),
+                        style: GoogleFonts.josefinSans(
+                          color: c.textSecondary,
+                          fontWeight: FontWeight.w500,
+                        ),
                       ),
                     ],
                   ),
