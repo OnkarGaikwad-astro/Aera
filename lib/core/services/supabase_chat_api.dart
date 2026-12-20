@@ -1,12 +1,12 @@
 import 'dart:async';
 import 'dart:convert';
-import 'dart:typed_data';
 
 import 'package:aera/core/constants/app_constants.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/utils/message_parser.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
@@ -42,11 +42,15 @@ class SupabaseChatApi {
     if (user == null || user.email == null) {
       throw Exception('User not logged in');
     }
-    final fcmToken = await FirebaseMessaging.instance.getToken();
-    final data = {
+    String? fcmToken;
+    if (!kIsWeb) {
+      try {
+        fcmToken = await FirebaseMessaging.instance.getToken();
+      } catch (_) {}
+    }
+    final Map<String, dynamic> data = {
       'user_id': user.email,
       'name': user.displayName,
-      'fcm_token': fcmToken,
       'bio': bio,
       'profile_pic': user.photoURL,
       'phone_no': user.phoneNumber,
@@ -58,13 +62,18 @@ class SupabaseChatApi {
         .eq('user_id', user.email!)
         .maybeSingle();
     if (existing != null) {
+      if (fcmToken != null && fcmToken.isNotEmpty) {
+        data['fcm_token'] = fcmToken;
+      }
       await _db.from('users').update(data).eq('user_id', user.email!);
     } else {
+      data['fcm_token'] = fcmToken ?? '';
       await _db.from('users').insert(data);
     }
   }
 
   Future<void> saveFcmToken() async {
+    if (kIsWeb) return;
     final user = FirebaseAuth.instance.currentUser;
     if (user == null || user.email == null) return;
     try {
@@ -85,6 +94,7 @@ class SupabaseChatApi {
   }
 
   Future<void> subscribeGroups() async {
+    if (kIsWeb) return;
     final email = FirebaseAuth.instance.currentUser?.email;
     if (email == null || email.isEmpty) return;
     try {
@@ -162,6 +172,8 @@ class SupabaseChatApi {
     if (!AppState.instance.readReceiptsEnabled.value) return;
     final user = FirebaseAuth.instance.currentUser?.email;
     if (user == null) return;
+    // Update locally first for instant UI feedback
+    AppState.instance.markChatSeenLocally(chatId, user);
     try {
       final data = await _db
           .from('user_contacts')
@@ -173,14 +185,9 @@ class SupabaseChatApi {
       final members = MessageParser.decodeSeenMap(data['msg_seen']);
       if (members[user] == false) {
         members[user] = true;
-        final encoded = jsonEncode(members);
         await _db
             .from('user_contacts')
-            .update({'msg_seen': encoded})
-            .eq('chat_id', chatId);
-        await _db
-            .from('messages')
-            .update({'msg_seen': encoded})
+            .update({'msg_seen': jsonEncode(members)})
             .eq('chat_id', chatId);
       }
     } catch (_) {}
@@ -192,12 +199,15 @@ class SupabaseChatApi {
     if (user == null || convoId == null || raw == null) return;
     final members = MessageParser.decodeSeenMap(raw);
     if (members[user] == false) {
+      // Update locally first
+      AppState.instance.markMessageSeenLocally(chatId, convoId, user);
       members[user] = true;
       try {
         await _db
             .from('messages')
             .update({'msg_seen': jsonEncode(members)})
-            .or('and(chat_id.eq.$chatId,conversation_id.eq.$convoId)');
+            .eq('chat_id', chatId)
+            .eq('conversation_id', convoId);
       } catch (_) {}
     }
   }
@@ -235,6 +245,7 @@ class SupabaseChatApi {
           result[uid] = isPresenceActive(row);
         }
       }
+      AppState.instance.mergeOnlineUsers(result);
       return result;
     } catch (_) {
       return {};
@@ -248,6 +259,8 @@ class SupabaseChatApi {
     }
     final user = FirebaseAuth.instance.currentUser?.email;
     if (user == null) return;
+    // Update locally first
+    AppState.instance.setUserPresenceLocally(user, true);
     try {
       await _db.from('user_presence').upsert({
         'user_id': user,
@@ -264,15 +277,19 @@ class SupabaseChatApi {
           .select('is_online,updated_at')
           .eq('user_id', id)
           .maybeSingle();
-      return isPresenceActive(status);
+      final active = isPresenceActive(status);
+      AppState.instance.setUserPresenceLocally(id, active);
+      return active;
     } catch (_) {
-      return false;
+      return AppState.instance.onlineUsers.value[id] ?? false;
     }
   }
 
   Future<void> setOffline() async {
     final user = FirebaseAuth.instance.currentUser?.email;
     if (user == null) return;
+    // Update locally first
+    AppState.instance.setUserPresenceLocally(user, false);
     try {
       await _db
           .from('user_presence')
@@ -284,15 +301,23 @@ class SupabaseChatApi {
     } catch (_) {}
   }
 
-  Future<void> setTypingStatus(String chatId, bool isTyping) async {
-    if (isTyping && !AppState.instance.typingIndicatorsEnabled.value) return;
-    final me = FirebaseAuth.instance.currentUser?.email;
-    if (me == null) return;
+  Future<void> setTypingStatus(
+    String chatId,
+    bool isTyping, {
+    String? userId,
+  }) async {
+    if (userId == null &&
+        isTyping &&
+        !AppState.instance.typingIndicatorsEnabled.value) {
+      return;
+    }
+    final actor = userId ?? FirebaseAuth.instance.currentUser?.email;
+    if (actor == null) return;
     try {
       if (isTyping) {
         await _db.from('typing_status').upsert({
           'chat_id': chatId,
-          'user_id': me,
+          'user_id': actor,
           'is_typing': true,
           'updated_at': DateTime.now().toUtc().toIso8601String(),
         });
@@ -301,7 +326,7 @@ class SupabaseChatApi {
             .from('typing_status')
             .update({'is_typing': false})
             .eq('chat_id', chatId)
-            .eq('user_id', me);
+            .eq('user_id', actor);
       }
     } catch (_) {}
   }
@@ -499,10 +524,14 @@ class SupabaseChatApi {
         .select()
         .maybeSingle();
 
+    final lastMsgPreview = MessageParser.formatLastMessagePreview(
+      msg,
+      type: type,
+    );
     await _db
         .from('user_contacts')
         .update({
-          'last_msg': msg,
+          'last_msg': lastMsgPreview,
           'last_msg_time': DateTime.now().toUtc().toIso8601String(),
           'msg_seen': seenData,
         })
@@ -597,16 +626,20 @@ class SupabaseChatApi {
         .select()
         .maybeSingle();
 
+    final lastMsgPreview = MessageParser.formatLastMessagePreview(
+      msg,
+      type: type,
+    );
     await _db
         .from('user_contacts')
         .update({
-          'last_msg': msg,
+          'last_msg': lastMsgPreview,
           'last_msg_time': DateTime.now().toUtc().toIso8601String(),
           'msg_seen': seenData,
         })
         .eq('chat_id', chatId);
 
-    unawaited(_sendGroupNotification(chatId, name, grpName, msg));
+    unawaited(_sendGroupNotification(chatId, name, grpName, lastMsgPreview));
 
     if (inserted != null) {
       final mapped = mapMessageRow(inserted);
@@ -910,13 +943,28 @@ class SupabaseChatApi {
     return List<Map<String, dynamic>>.from(rows);
   }
 
-  Future<String> uploadImageBase64(String base64Image) async {
-    final bytes = base64Decode(base64Image.split(',').last);
-    final name = '${DateTime.now().millisecondsSinceEpoch}.jpg';
+  int _uploadSeq = 0;
+
+  Future<String> uploadImageBytes(
+    Uint8List bytes, {
+    String extension = 'jpg',
+  }) async {
+    final ext = extension.toLowerCase().replaceAll('.', '');
+    final safeExt =
+        (ext == 'png' || ext == 'webp' || ext == 'gif') ? ext : 'jpg';
+    final contentType = safeExt == 'png'
+        ? 'image/png'
+        : safeExt == 'webp'
+            ? 'image/webp'
+            : safeExt == 'gif'
+                ? 'image/gif'
+                : 'image/jpeg';
+    final name =
+        '${DateTime.now().microsecondsSinceEpoch}_${_uploadSeq++}.$safeExt';
     await _db.storage.from('images').uploadBinary(
           'uploads/$name',
-          Uint8List.fromList(bytes),
-          fileOptions: const FileOptions(contentType: 'image/jpeg'),
+          bytes,
+          fileOptions: FileOptions(contentType: contentType),
         );
     return _db.storage.from('images').getPublicUrl('uploads/$name');
   }

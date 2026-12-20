@@ -8,12 +8,12 @@ import 'package:aera/core/services/sync_queue_service.dart';
 import 'package:aera/core/utils/message_parser.dart';
 import 'package:aera/screens/chat/chat_page.dart';
 import 'package:aera/widgets/loading_dialog.dart';
+import 'package:aera/widgets/people_skeleton_list.dart';
+import 'package:aera/widgets/cached_chat_image.dart';
 import 'package:aera/widgets/user_avatar.dart';
-import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
-import 'package:lottie/lottie.dart';
 
 class GroupInfoPage extends StatefulWidget {
   final String chatId;
@@ -29,7 +29,6 @@ class _GroupInfoPageState extends State<GroupInfoPage> {
 
   List<Map<String, dynamic>> _groupData = [];
   List<Map<String, dynamic>> _memberInfo = [];
-  bool _readOnly = true;
   bool _isUploading = false;
 
   @override
@@ -85,14 +84,16 @@ class _GroupInfoPageState extends State<GroupInfoPage> {
     }
   }
 
-  Future<void> _saveGroupName() async {
-    final newName = _nameController.text.trim();
-    if (newName.isEmpty) return;
-    setState(() => _readOnly = true);
-    FocusScope.of(context).unfocus();
+  Future<void> _saveGroupName(String newName) async {
+    final trimmed = newName.trim();
+    if (trimmed.isEmpty) return;
+    _nameController.text = trimmed;
+    if (_groupData.isNotEmpty) {
+      setState(() => _groupData[0]['name'] = trimmed);
+    }
     await SyncQueueService.instance.enqueueUpdateGroupName(
       chatId: widget.chatId,
-      name: newName,
+      name: trimmed,
     );
     if (mounted) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -104,9 +105,147 @@ class _GroupInfoPageState extends State<GroupInfoPage> {
     }
   }
 
-  Future<void> _exitGroup() async {
+  void _openRenameSheet(String currentName) {
     final c = AppThemeColors.of(context);
-    final confirmed = await showDialog<bool>(
+    _nameController.text = currentName;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetCtx) => Padding(
+        padding: EdgeInsets.fromLTRB(
+          20,
+          14,
+          20,
+          MediaQuery.of(sheetCtx).viewInsets.bottom + 24,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Center(
+              child: Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: c.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            Text(
+              'Rename Group',
+              style: GoogleFonts.josefinSans(
+                fontSize: 18,
+                fontWeight: FontWeight.w600,
+                color: c.textPrimary,
+              ),
+            ),
+            const SizedBox(height: 14),
+            TextField(
+              controller: _nameController,
+              autofocus: true,
+              textCapitalization: TextCapitalization.words,
+              cursorColor: c.textPrimary,
+              style: GoogleFonts.josefinSans(color: c.textPrimary),
+              decoration: InputDecoration(
+                labelText: 'Group Name',
+                labelStyle: GoogleFonts.josefinSans(
+                  color: c.textSecondary,
+                  fontSize: 13,
+                ),
+                filled: true,
+                fillColor: c.inputBg,
+                enabledBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: BorderSide(color: c.border),
+                ),
+                focusedBorder: OutlineInputBorder(
+                  borderRadius: BorderRadius.circular(14),
+                  borderSide: const BorderSide(
+                    color: kPrimaryVariant,
+                    width: 1.4,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(height: 16),
+            SizedBox(
+              height: 48,
+              child: ElevatedButton(
+                onPressed: () {
+                  Navigator.pop(sheetCtx);
+                  _saveGroupName(_nameController.text);
+                },
+                style: ElevatedButton.styleFrom(
+                  backgroundColor: kPrimaryVariant,
+                  foregroundColor: Colors.white,
+                  shape: RoundedRectangleBorder(
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                ),
+                child: Text(
+                  'Save Name',
+                  style: GoogleFonts.josefinSans(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: Colors.white,
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  Future<void> _clearChat() async {
+    final confirmed = await _confirm(
+      title: 'Clear Chat',
+      message: 'Remove all group messages on this device?',
+      confirmLabel: 'Clear',
+    );
+    if (!confirmed) return;
+    await SyncQueueService.instance.enqueueClearChat(chatId: widget.chatId);
+    if (mounted) {
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(content: Text('Group chat cleared')),
+      );
+    }
+  }
+
+  Future<void> _exitGroup() async {
+    final confirmed = await _confirm(
+      title: 'Exit Group',
+      message: 'Are you sure you want to leave this group?',
+      confirmLabel: 'Exit',
+    );
+    if (!confirmed) return;
+
+    final email = AuthService.instance.currentEmail;
+    if (email == null) return;
+    await SyncQueueService.instance.enqueueLeaveGroup(
+      myEmail: email,
+      chatId: widget.chatId,
+    );
+    if (!mounted) return;
+    Navigator.pop(context); // close GroupInfoPage
+    Navigator.pop(context); // close GroupChatPage
+  }
+
+  Future<bool> _confirm({
+    required String title,
+    required String message,
+    required String confirmLabel,
+  }) async {
+    final c = AppThemeColors.of(context);
+    final result = await showDialog<bool>(
       context: context,
       builder: (ctx) => AlertDialog(
         backgroundColor: c.surface,
@@ -115,14 +254,14 @@ class _GroupInfoPageState extends State<GroupInfoPage> {
           side: BorderSide(color: c.border),
         ),
         title: Text(
-          'Exit Group',
+          title,
           style: GoogleFonts.josefinSans(
             fontWeight: FontWeight.w600,
             color: c.textPrimary,
           ),
         ),
         content: Text(
-          'Are you sure you want to leave this group?',
+          message,
           style: GoogleFonts.josefinSans(color: c.textSecondary, fontSize: 14),
         ),
         actions: [
@@ -136,7 +275,7 @@ class _GroupInfoPageState extends State<GroupInfoPage> {
           TextButton(
             onPressed: () => Navigator.pop(ctx, true),
             child: Text(
-              'Exit',
+              confirmLabel,
               style: GoogleFonts.josefinSans(
                 color: const Color(0xFFD96B6B),
                 fontWeight: FontWeight.w600,
@@ -146,21 +285,11 @@ class _GroupInfoPageState extends State<GroupInfoPage> {
         ],
       ),
     );
-    if (confirmed != true) return;
-
-    final email = AuthService.instance.currentEmail;
-    if (email == null) return;
-    await SyncQueueService.instance.enqueueLeaveGroup(
-      myEmail: email,
-      chatId: widget.chatId,
-    );
-    if (!mounted) return;
-    Navigator.pop(context); // close GroupInfoPage
-    Navigator.pop(context); // close GroupChatPage
+    return result == true;
   }
 
   Future<void> _messageMember(String targetUserId) async {
-    HapticFeedback.heavyImpact();
+    HapticFeedback.selectionClick();
     final me = AuthService.instance.currentEmail;
     if (me == null) return;
 
@@ -195,13 +324,19 @@ class _GroupInfoPageState extends State<GroupInfoPage> {
 
     final sharedImages = AppState.instance
         .getChatMessages(widget.chatId)
-        .map((m) => MessageParser.parseImageMessage(m['msg']?.toString() ?? ''))
+        .map(
+          (m) => MessageParser.parseImageMessage(
+            m['msg']?.toString() ?? '',
+            type: m['type']?.toString(),
+          ),
+        )
         .whereType<ParsedImageMessage>()
         .toList()
         .reversed
         .toList();
 
     return Scaffold(
+      backgroundColor: c.isDark ? kBackground : const Color(0xFFEEF3FA),
       appBar: AppBar(
         backgroundColor: c.appBar,
         foregroundColor: Colors.white,
@@ -222,260 +357,278 @@ class _GroupInfoPageState extends State<GroupInfoPage> {
         ),
       ),
       body: ListView(
-        padding: const EdgeInsets.all(14),
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.fromLTRB(16, 22, 16, 32),
         children: [
-          Container(
-            padding: const EdgeInsets.all(16),
-            decoration: BoxDecoration(
-              color: c.surface,
-              borderRadius: BorderRadius.circular(20),
-              border: Border.all(color: c.border),
-            ),
-            child: Column(
-              children: [
-                Stack(
-                  children: [
-                    GestureDetector(
-                      onTap: picUrl.isNotEmpty
-                          ? () => showProfileImageDialog(
+          // Group Hero Header
+          Column(
+            children: [
+              Stack(
+                children: [
+                  GestureDetector(
+                    onTap: picUrl.isNotEmpty
+                        ? () => showProfileImageDialog(
                               context,
                               imageUrl: picUrl,
                               name: groupName,
                               subtitle: 'Group Code: ${widget.chatId}',
                             )
-                          : null,
-                      child: ClipRRect(
-                        borderRadius: BorderRadius.circular(30),
-                        child: Container(
-                          color: c.inputBg,
-                          height: 120,
-                          width: 120,
-                          child: _groupData.isNotEmpty
-                              ? UserAvatar(
-                                  imageUrl: picUrl,
-                                  size: 120,
-                                  borderRadius: 30,
-                                )
-                              : const Center(
-                                  child: CircularProgressIndicator(
-                                    strokeWidth: 2,
-                                  ),
-                                ),
-                        ),
+                        : null,
+                    child: Container(
+                      height: 104,
+                      width: 104,
+                      decoration: BoxDecoration(
+                        color: c.surface,
+                        borderRadius: BorderRadius.circular(28),
                       ),
-                    ),
-                    Positioned(
-                      right: 0,
-                      bottom: 0,
-                      child: GestureDetector(
-                        onTap: _isUploading ? null : _changeProfilePic,
-                        child: Container(
-                          padding: const EdgeInsets.all(7),
-                          decoration: BoxDecoration(
-                            color: kPrimaryVariant,
-                            borderRadius: BorderRadius.circular(12),
-                            border: Border.all(color: c.surface, width: 2),
-                          ),
-                          child: _isUploading
-                              ? const SizedBox(
-                                  height: 14,
-                                  width: 14,
-                                  child: CircularProgressIndicator(
-                                    color: Colors.white,
-                                    strokeWidth: 1.5,
-                                  ),
-                                )
-                              : const Icon(
-                                  Icons.camera_alt_rounded,
-                                  size: 16,
-                                  color: Colors.white,
-                                ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-                const SizedBox(height: 12),
-                GestureDetector(
-                  onTap: () {
-                    Clipboard.setData(ClipboardData(text: widget.chatId));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      const SnackBar(
-                        content: Text('Group code copied'),
-                        duration: Duration(seconds: 1),
-                      ),
-                    );
-                  },
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 6,
-                    ),
-                    decoration: BoxDecoration(
-                      color: c.inputBg,
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(color: c.border),
-                    ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        Text(
-                          'Code: ${widget.chatId}',
-                          style: GoogleFonts.spaceGrotesk(
-                            fontSize: 12,
-                            color: c.textSecondary,
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Icon(
-                          Icons.copy_rounded,
-                          size: 13,
-                          color: c.textSecondary,
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 14),
-                Row(
-                  children: [
-                    Expanded(
-                      child: Container(
-                        height: 48,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(14),
-                          color: c.inputBg,
-                          border: Border.all(color: c.border),
-                        ),
-                        child: Center(
-                          child: TextField(
-                            controller: _nameController,
-                            style: GoogleFonts.josefinSans(
-                              fontSize: 17,
-                              color: c.textPrimary,
-                            ),
-                            cursorColor: kAccent,
-                            maxLines: 1,
-                            readOnly: _readOnly,
-                            decoration: InputDecoration(
-                              isDense: true,
-                              prefixIcon: IconButton(
-                                onPressed: () {
-                                  setState(() => _readOnly = !_readOnly);
-                                },
-                                icon: Icon(
-                                  Icons.mode_edit_outline_outlined,
-                                  color: c.textSecondary,
-                                  size: 20,
-                                ),
+                      child: _groupData.isNotEmpty
+                          ? UserAvatar(
+                              imageUrl: picUrl,
+                              size: 104,
+                              borderRadius: 28,
+                            )
+                          : const Center(
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: kPrimaryVariant,
                               ),
-                              border: InputBorder.none,
                             ),
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 8),
-                    ElevatedButton(
-                      style: ElevatedButton.styleFrom(
-                        elevation: 4,
-                        backgroundColor: kPrimaryVariant,
-                        minimumSize: const Size(48, 48),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      onPressed: _saveGroupName,
-                      child: const Icon(
-                        Icons.task_alt,
-                        color: Color.fromARGB(255, 82, 255, 160),
-                        size: 20,
-                      ),
-                    ),
-                  ],
-                ),
-              ],
-            ),
-          ),
-          if (sharedImages.isNotEmpty) ...[
-            const SizedBox(height: 14),
-            Container(
-              padding: const EdgeInsets.all(14),
-              decoration: BoxDecoration(
-                color: c.surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: c.border),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Text(
-                    'SHARED MEDIA (${sharedImages.length})',
-                    style: GoogleFonts.spaceGrotesk(
-                      fontSize: 11,
-                      letterSpacing: 1.3,
-                      color: c.textSecondary,
-                      fontWeight: FontWeight.w600,
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  SizedBox(
-                    height: 76,
-                    child: ListView.separated(
-                      scrollDirection: Axis.horizontal,
-                      itemCount: sharedImages.length,
-                      separatorBuilder: (_, _) => const SizedBox(width: 8),
-                      itemBuilder: (_, idx) {
-                        final url = sharedImages[idx].imageUrl;
-                        return GestureDetector(
-                          onTap: () => showFullScreenImageDialog(context, url),
-                          child: ClipRRect(
-                            borderRadius: BorderRadius.circular(12),
-                            child: CachedNetworkImage(
-                              imageUrl: url,
-                              width: 76,
-                              height: 76,
-                              fit: BoxFit.cover,
-                            ),
+                  Positioned(
+                    right: -2,
+                    bottom: -2,
+                    child: GestureDetector(
+                      onTap: _isUploading ? null : _changeProfilePic,
+                      child: Container(
+                        padding: const EdgeInsets.all(6),
+                        decoration: BoxDecoration(
+                          color: kPrimaryVariant,
+                          borderRadius: BorderRadius.circular(11),
+                          border: Border.all(
+                            color: c.isDark
+                                ? kBackground
+                                : const Color(0xFFEEF3FA),
+                            width: 2,
                           ),
-                        );
-                      },
+                        ),
+                        child: _isUploading
+                            ? const SizedBox(
+                                height: 13,
+                                width: 13,
+                                child: CircularProgressIndicator(
+                                  color: Colors.white,
+                                  strokeWidth: 1.6,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.camera_alt_rounded,
+                                size: 14,
+                                color: Colors.white,
+                              ),
+                      ),
                     ),
                   ),
                 ],
               ),
+              const SizedBox(height: 14),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Flexible(
+                    child: Text(
+                      groupName,
+                      textAlign: TextAlign.center,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.josefinSans(
+                        fontSize: 22,
+                        fontWeight: FontWeight.w600,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  GestureDetector(
+                    onTap: () => _openRenameSheet(groupName),
+                    child: Icon(
+                      Icons.edit_outlined,
+                      size: 18,
+                      color: c.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              GestureDetector(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  Clipboard.setData(ClipboardData(text: widget.chatId));
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('Group code copied'),
+                      duration: Duration(seconds: 1),
+                    ),
+                  );
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: c.surface,
+                    borderRadius: BorderRadius.circular(20),
+                    border: Border.all(color: c.border),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        'Code: ${widget.chatId}',
+                        style: GoogleFonts.spaceGrotesk(
+                          fontSize: 11.5,
+                          color: c.textSecondary,
+                        ),
+                      ),
+                      const SizedBox(width: 6),
+                      Icon(
+                        Icons.copy_rounded,
+                        size: 12,
+                        color: c.textSecondary,
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 20),
+          // Quick Actions Row
+          ValueListenableBuilder<Set<String>>(
+            valueListenable: AppState.instance.mutedChatIds,
+            builder: (_, mutedIds, _) {
+              return ValueListenableBuilder<Set<String>>(
+                valueListenable: AppState.instance.pinnedChatIds,
+                builder: (_, pinnedIds, _) {
+                  final isMuted = mutedIds.contains(widget.chatId);
+                  final isPinned = pinnedIds.contains(widget.chatId);
+                  return Row(
+                    children: [
+                      Expanded(
+                        child: _GroupActionPill(
+                          icon: Icons.chat_bubble_outline_rounded,
+                          label: 'Chat',
+                          onTap: () => Navigator.pop(context),
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _GroupActionPill(
+                          icon: isMuted
+                              ? Icons.notifications_active_outlined
+                              : Icons.notifications_off_outlined,
+                          label: isMuted ? 'Unmute' : 'Mute',
+                          active: isMuted,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            AppState.instance.toggleMuteChat(widget.chatId);
+                          },
+                        ),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: _GroupActionPill(
+                          icon: isPinned
+                              ? Icons.push_pin_rounded
+                              : Icons.push_pin_outlined,
+                          label: isPinned ? 'Unpin' : 'Pin',
+                          active: isPinned,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            AppState.instance.togglePinChat(widget.chatId);
+                          },
+                        ),
+                      ),
+                    ],
+                  );
+                },
+              );
+            },
+          ),
+          if (sharedImages.isNotEmpty) ...[
+            const SizedBox(height: 20),
+            Padding(
+              padding: const EdgeInsets.only(left: 10, bottom: 7),
+              child: Text(
+                'Shared Media (${sharedImages.length})',
+                style: GoogleFonts.josefinSans(
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                  color: c.isDark ? c.textSecondary : kPrimaryVariant,
+                ),
+              ),
+            ),
+            Container(
+              padding: const EdgeInsets.all(12),
+              decoration: BoxDecoration(
+                color: c.surface,
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: SizedBox(
+                height: 78,
+                child: ListView.separated(
+                  scrollDirection: Axis.horizontal,
+                  itemCount: sharedImages.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 8),
+                  itemBuilder: (_, idx) {
+                    final url = sharedImages[idx].imageUrl;
+                    return GestureDetector(
+                      onTap: () => showFullScreenImageDialog(context, url),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: CachedChatImage(
+                          imageUrl: url,
+                          width: 78,
+                          height: 78,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
             ),
           ],
-          const SizedBox(height: 14),
+          const SizedBox(height: 20),
           Padding(
-            padding: const EdgeInsets.only(left: 4, bottom: 8),
+            padding: const EdgeInsets.only(left: 10, bottom: 7),
             child: Text(
-              'GROUP MEMBERS (${_memberInfo.length})',
-              style: GoogleFonts.spaceGrotesk(
-                fontSize: 11,
-                letterSpacing: 1.3,
-                color: c.textSecondary,
+              'Members (${_memberInfo.length})',
+              style: GoogleFonts.josefinSans(
+                fontSize: 13,
                 fontWeight: FontWeight.w600,
+                color: c.isDark ? c.textSecondary : kPrimaryVariant,
               ),
             ),
           ),
           if (_memberInfo.isEmpty)
-            Center(
-              child: LottieBuilder.asset('assets/lotties/loader_cat.json'),
-            )
+            const PeopleSkeletonList(itemCount: 3)
           else
-            Container(
-              decoration: BoxDecoration(
-                color: c.surface,
-                borderRadius: BorderRadius.circular(16),
-                border: Border.all(color: c.border),
-              ),
+            Material(
+              color: c.surface,
+              borderRadius: BorderRadius.circular(16),
+              clipBehavior: Clip.antiAlias,
               child: ListView.separated(
                 shrinkWrap: true,
                 physics: const NeverScrollableScrollPhysics(),
                 itemCount: _memberInfo.length,
-                separatorBuilder: (_, _) =>
-                    Divider(height: 1, color: c.divider),
+                separatorBuilder: (_, _) => Divider(
+                  height: 1,
+                  thickness: 0.7,
+                  indent: 68,
+                  color: c.divider,
+                ),
                 itemBuilder: (_, index) {
                   final member = _memberInfo[index];
                   final uid = member['user_id']?.toString() ?? '';
@@ -497,7 +650,7 @@ class _GroupInfoPageState extends State<GroupInfoPage> {
                       isMe ? '$name (You)' : name,
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.josefinSans(
-                        fontWeight: FontWeight.w600,
+                        fontWeight: FontWeight.w500,
                         fontSize: 15,
                         color: c.textPrimary,
                       ),
@@ -507,52 +660,129 @@ class _GroupInfoPageState extends State<GroupInfoPage> {
                       overflow: TextOverflow.ellipsis,
                       style: GoogleFonts.spaceGrotesk(
                         color: c.textSecondary,
-                        fontSize: 11,
+                        fontSize: 11.5,
                       ),
                     ),
                     trailing: isMe
                         ? null
                         : IconButton(
                             onPressed: () => _messageMember(uid),
-                            icon: const Icon(
-                              Icons.message_rounded,
-                              color: kIcon,
-                              size: 20,
+                            icon: Icon(
+                              Icons.chat_bubble_outline_rounded,
+                              color: c.isDark
+                                  ? kPendingBubbleColor
+                                  : kPrimaryVariant,
+                              size: 19,
                             ),
                           ),
                   );
                 },
               ),
             ),
-          const SizedBox(height: 16),
-          SizedBox(
-            width: double.infinity,
-            child: OutlinedButton.icon(
-              style: OutlinedButton.styleFrom(
-                side: const BorderSide(color: Color(0xFFD96B6B)),
-                backgroundColor: c.surface,
-                padding: const EdgeInsets.symmetric(vertical: 12),
-                shape: RoundedRectangleBorder(
-                  borderRadius: BorderRadius.circular(14),
+          const SizedBox(height: 20),
+          Material(
+            color: c.surface,
+            borderRadius: BorderRadius.circular(16),
+            clipBehavior: Clip.antiAlias,
+            child: Column(
+              children: [
+                ListTile(
+                  onTap: _clearChat,
+                  leading: Icon(
+                    Icons.cleaning_services_outlined,
+                    color: c.textSecondary,
+                    size: 20,
+                  ),
+                  title: Text(
+                    'Clear Chat',
+                    style: GoogleFonts.josefinSans(
+                      color: c.textPrimary,
+                      fontWeight: FontWeight.w500,
+                      fontSize: 14.5,
+                    ),
+                  ),
                 ),
-              ),
-              onPressed: _exitGroup,
-              icon: const Icon(
-                Icons.exit_to_app_rounded,
-                color: Color(0xFFD96B6B),
-                size: 19,
-              ),
-              label: Text(
-                'Exit Group',
-                style: GoogleFonts.josefinSans(
-                  fontWeight: FontWeight.w600,
-                  color: const Color(0xFFD96B6B),
+                Divider(
+                  height: 1,
+                  thickness: 0.7,
+                  indent: 52,
+                  color: c.divider,
                 ),
-              ),
+                ListTile(
+                  onTap: _exitGroup,
+                  leading: const Icon(
+                    Icons.exit_to_app_rounded,
+                    color: Color(0xFFD96B6B),
+                    size: 20,
+                  ),
+                  title: Text(
+                    'Exit Group',
+                    style: GoogleFonts.josefinSans(
+                      color: const Color(0xFFD96B6B),
+                      fontWeight: FontWeight.w500,
+                      fontSize: 14.5,
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
-          const SizedBox(height: 20),
         ],
+      ),
+    );
+  }
+}
+
+class _GroupActionPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  const _GroupActionPill({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+    this.active = false,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppThemeColors.of(context);
+    final accent = c.isDark ? kPendingBubbleColor : kPrimaryVariant;
+    return Material(
+      color: active ? accent.withValues(alpha: 0.14) : c.surface,
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.symmetric(vertical: 11),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: active ? accent.withValues(alpha: 0.45) : c.border,
+            ),
+          ),
+          child: Column(
+            children: [
+              Icon(
+                icon,
+                size: 19,
+                color: active ? accent : c.textPrimary,
+              ),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                style: GoogleFonts.josefinSans(
+                  fontSize: 12,
+                  fontWeight: FontWeight.w500,
+                  color: active ? accent : c.textPrimary,
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

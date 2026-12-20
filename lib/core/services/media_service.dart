@@ -1,8 +1,7 @@
-import 'dart:convert';
 import 'dart:io';
-import 'dart:typed_data';
 
 import 'package:aera/core/services/supabase_chat_api.dart';
+import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 import 'package:media_scanner/media_scanner.dart';
@@ -14,21 +13,31 @@ class MediaService {
 
   final ImagePicker _picker = ImagePicker();
 
-  Future<File?> pickImageFromGallery({int imageQuality = 25}) async {
-    final XFile? image = await _picker.pickImage(
+  Future<XFile?> pickImageFromGallery({int imageQuality = 25}) async {
+    return _picker.pickImage(
       imageQuality: imageQuality,
       source: ImageSource.gallery,
     );
-    if (image == null) return null;
-    return File(image.path);
   }
 
-  Future<String> uploadImageFile(File imageFile) async {
+  Future<List<XFile>> pickMultipleImagesFromGallery({
+    int imageQuality = 35,
+  }) async {
+    return _picker.pickMultiImage(
+      imageQuality: imageQuality,
+    );
+  }
+
+  Future<String> uploadImageFile(XFile imageFile) async {
     final bytes = await imageFile.readAsBytes();
-    return chatApi.uploadImageBase64(base64Encode(bytes));
+    final name = imageFile.name.isNotEmpty ? imageFile.name : imageFile.path;
+    final dot = name.lastIndexOf('.');
+    final ext = dot != -1 ? name.substring(dot + 1) : 'jpg';
+    return chatApi.uploadImageBytes(bytes, extension: ext);
   }
 
   Future<bool> saveImageToGallery(String imageUrl) async {
+    if (kIsWeb) return false;
     try {
       PermissionStatus status = await Permission.photos.request();
       if (!status.isGranted && !status.isLimited) {

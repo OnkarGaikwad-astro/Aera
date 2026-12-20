@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
+import 'package:aera/core/services/media_service.dart';
 import 'package:aera/core/services/sound_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
@@ -15,10 +16,13 @@ import 'package:aera/widgets/message_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class ChatbotPage extends StatefulWidget {
-  const ChatbotPage({super.key});
+  final List<XFile> initialImages;
+
+  const ChatbotPage({super.key, this.initialImages = const []});
 
   @override
   State<ChatbotPage> createState() => _ChatbotPageState();
@@ -38,12 +42,16 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
   bool _showScrollToBottom = false;
   int? _replyIndex;
   String _draftText = '';
+  List<XFile> _selectedImages = [];
 
   @override
   void initState() {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_handleScroll);
+    if (widget.initialImages.isNotEmpty) {
+      _selectedImages = List<XFile>.from(widget.initialImages);
+    }
     _myEmail = AuthService.instance.currentEmail ?? '';
     _myName = AuthService.instance.currentDisplayName;
     _chatId = MessageParser.buildChatId(_myEmail, 'chatbot');
@@ -102,10 +110,18 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
     await chatApi.syncNewMessages(_chatId, afterTimestamp: lastTs);
   }
 
+  Future<void> _pickImages() async {
+    final files = await MediaService.instance.pickMultipleImagesFromGallery();
+    if (files.isNotEmpty && mounted) {
+      setState(() => _selectedImages = [..._selectedImages, ...files]);
+    }
+  }
+
   Future<void> _handleSend() async {
     final text = _msgController.text.trim();
-    if (text.isEmpty) return;
+    if (text.isEmpty && _selectedImages.isEmpty) return;
 
+    final images = List<XFile>.from(_selectedImages);
     final replyIdx = _replyIndex;
     final currentMessages = AppState.instance.getChatMessages(_chatId);
 
@@ -113,11 +129,23 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
     setState(() {
       _draftText = '';
       _replyIndex = null;
+      _selectedImages = [];
       _botTyping = true;
     });
 
     HapticFeedback.heavyImpact();
     SoundService.instance.playSendPop();
+
+    if (images.isNotEmpty) {
+      await SyncQueueService.instance.enqueueChatbotImages(
+        chatId: _chatId,
+        senderEmail: _myEmail,
+        senderName: _myName,
+        imagePaths: images.map((f) => f.path).toList(),
+        caption: text,
+      );
+      return;
+    }
 
     if (replyIdx != null && replyIdx < currentMessages.length) {
       final target = currentMessages[replyIdx];
@@ -305,15 +333,22 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
                       color: Colors.white,
                     ),
                   ),
-                  Text(
-                    _botTyping ? 'Thinking...' : 'AI Assistant • Online',
-                    style: GoogleFonts.spaceGrotesk(
-                      fontSize: 11,
-                      color: _botTyping
-                          ? const Color(0xFF4ADE80)
-                          : Colors.white70,
-                      fontWeight: FontWeight.w500,
-                    ),
+                  AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    child: _botTyping
+                        ? const AppBarTypingText(
+                            key: ValueKey('ai_typing'),
+                            text: 'Thinking',
+                          )
+                        : Text(
+                            'AI Assistant • Online',
+                            key: const ValueKey('ai_status'),
+                            style: GoogleFonts.spaceGrotesk(
+                              fontSize: 11,
+                              color: Colors.white70,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
                   ),
                 ],
               ),
@@ -512,6 +547,7 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
                                         showSeenIndicator: false,
                                         canDeleteForMe: false,
                                         canSaveImage: false,
+                                        highlightAurexBubble: false,
                                         onReply: () => setState(
                                           () => _replyIndex = realIndex,
                                         ),
@@ -526,7 +562,11 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
                               },
                             ),
                     ),
-                    TypingIndicator(isTyping: _botTyping),
+                    TypingIndicator(
+                      isTyping: _botTyping,
+                      label: 'Aurex is thinking',
+                      avatarAsset: 'assets/images/ai.png',
+                    ),
                     const SizedBox(height: 69),
                   ],
                 ),
@@ -572,6 +612,15 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
                     currentUserName: _myName,
                     draftText: _draftText,
                     isDark: isDark,
+                    selectedImages: _selectedImages,
+                    onRemoveImageAt: (index) {
+                      setState(() {
+                        final updated = List<XFile>.from(_selectedImages);
+                        updated.removeAt(index);
+                        _selectedImages = updated;
+                      });
+                    },
+                    onAddMoreImages: _pickImages,
                     replyingToMessage:
                         _replyIndex != null && _replyIndex! < messages.length
                             ? messages[_replyIndex!]
@@ -587,6 +636,7 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
                     controller: _msgController,
                     hintText: 'Ask Aurex anything...',
                     showMediaAndMention: false,
+                    onPickImage: _pickImages,
                     onChanged: (val) => setState(() => _draftText = val),
                     onSend: _handleSend,
                   ),

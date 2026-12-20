@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:aera/core/constants/app_constants.dart';
 import 'package:aera/core/services/ai_service.dart';
@@ -10,6 +9,7 @@ import 'package:aera/core/services/sound_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/utils/message_parser.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:image_picker/image_picker.dart';
 
 class SyncQueueService {
   SyncQueueService._();
@@ -83,6 +83,8 @@ class SyncQueueService {
       'user_sent': 'yes',
       'type': 'temp',
       'msg': previewMsg,
+      'local_image_path': imagePath,
+      'caption': caption,
       'timestamp': DateTime.now().toUtc().toIso8601String(),
     });
 
@@ -144,6 +146,8 @@ class SyncQueueService {
       'user_sent': 'yes',
       'type': 'temp',
       'msg': previewMsg,
+      'local_image_path': imagePath,
+      'caption': caption,
       'timestamp': DateTime.now().toUtc().toIso8601String(),
     });
 
@@ -186,6 +190,48 @@ class SyncQueueService {
       'msg': msg,
       'msg_type': type,
       'ai_prompt': aiPrompt,
+    });
+
+    unawaited(flushQueue());
+  }
+
+  Future<void> enqueueChatbotImages({
+    required String chatId,
+    required String senderEmail,
+    required String senderName,
+    required List<String> imagePaths,
+    required String caption,
+  }) async {
+    if (imagePaths.isEmpty) return;
+    final baseTs = DateTime.now().microsecondsSinceEpoch;
+    final localIds = <String>[];
+    for (var i = 0; i < imagePaths.length; i++) {
+      final localId = 'local_${baseTs}_$i';
+      localIds.add(localId);
+      final itemCaption = i == imagePaths.length - 1 ? caption : '';
+      final previewMsg =
+          itemCaption.isNotEmpty ? '📷 $itemCaption' : '📷 Image (queued)';
+      AppState.instance.appendMessage(chatId, {
+        'local_id': localId,
+        'user_sent': 'yes',
+        'type': 'temp',
+        'msg': previewMsg,
+        'local_image_path': imagePaths[i],
+        'caption': itemCaption,
+        'timestamp': DateTime.now().toUtc().toIso8601String(),
+      });
+    }
+
+    final queueId = localIds.first;
+    await _box.put(queueId, {
+      'kind': 'chatbot_images',
+      'local_id': queueId,
+      'local_ids': localIds,
+      'chat_id': chatId,
+      'sender': senderEmail,
+      'sender_name': senderName,
+      'image_paths': imagePaths,
+      'caption': caption,
     });
 
     unawaited(flushQueue());
@@ -346,13 +392,14 @@ class SyncQueueService {
           return true;
 
         case 'direct_image':
-          final file = File(item['image_path'].toString());
-          if (!await file.exists()) return true; // Drop invalid local file
+          final file = XFile(item['image_path'].toString());
           final url = await MediaService.instance.uploadImageFile(file);
+          final caption = item['caption']?.toString() ?? '';
           final encoded = MessageParser.encodeImageMessage(
             url,
-            item['caption']?.toString() ?? '',
+            caption,
           );
+          AppState.instance.updateTempMessageMsg(chatId, localId, encoded);
           final inserted = await chatApi.addMessageFast(
             item['sender'].toString(),
             item['receiver'].toString(),
@@ -363,6 +410,15 @@ class SyncQueueService {
           );
           if (inserted == null) return false;
           _refreshContactsQuietly();
+          if (caption.contains('@Aurex')) {
+            unawaited(_sendDirectAiReply(
+              chatId: chatId,
+              receiverId: item['receiver'].toString(),
+              prompt: caption,
+              useContext: false,
+              imagePaths: [file.path],
+            ));
+          }
           return true;
 
         case 'group_text':
@@ -388,13 +444,14 @@ class SyncQueueService {
           return true;
 
         case 'group_image':
-          final file = File(item['image_path'].toString());
-          if (!await file.exists()) return true;
+          final file = XFile(item['image_path'].toString());
           final url = await MediaService.instance.uploadImageFile(file);
+          final caption = item['caption']?.toString() ?? '';
           final encoded = MessageParser.encodeImageMessage(
             url,
-            item['caption']?.toString() ?? '',
+            caption,
           );
+          AppState.instance.updateTempMessageMsg(chatId, localId, encoded);
           final inserted = await chatApi.addMessageGrp(
             item['sender'].toString(),
             chatId,
@@ -406,6 +463,14 @@ class SyncQueueService {
           );
           if (inserted == null) return false;
           _refreshContactsQuietly();
+          if (caption.contains('@Aurex')) {
+            unawaited(_sendGroupAiReply(
+              chatId: chatId,
+              groupName: item['group_name'].toString(),
+              prompt: caption,
+              imagePaths: [file.path],
+            ));
+          }
           return true;
 
         case 'chatbot_text':
@@ -420,6 +485,47 @@ class SyncQueueService {
           if (inserted == null) return false;
           final reply = await AiService.instance.generateReply(
             prompt: item['ai_prompt'].toString(),
+          );
+          await chatApi.addMsgForChatbot(
+            'chatbot',
+            item['sender'].toString(),
+            reply,
+            'message',
+            'Aurex AI',
+          );
+          SoundService.instance.playReceive();
+          return true;
+
+        case 'chatbot_images':
+          final rawPaths = (item['image_paths'] as List?) ?? const [];
+          final rawLocalIds = (item['local_ids'] as List?) ?? const [];
+          final caption = item['caption']?.toString() ?? '';
+          final existingPaths = <String>[];
+          for (var i = 0; i < rawPaths.length; i++) {
+            final path = rawPaths[i].toString();
+            final file = XFile(path);
+            existingPaths.add(path);
+            final lid = i < rawLocalIds.length ? rawLocalIds[i].toString() : '';
+            final url = await MediaService.instance.uploadImageFile(file);
+            final itemCaption = i == rawPaths.length - 1 ? caption : '';
+            final encoded = MessageParser.encodeImageMessage(url, itemCaption);
+            if (lid.isNotEmpty) {
+              AppState.instance.updateTempMessageMsg(chatId, lid, encoded);
+            }
+            final inserted = await chatApi.addMsgForChatbot(
+              item['sender'].toString(),
+              'chatbot',
+              encoded,
+              'image',
+              item['sender_name'].toString(),
+              localId: lid.isNotEmpty ? lid : null,
+            );
+            if (inserted == null) return false;
+          }
+          if (existingPaths.isEmpty) return true;
+          final reply = await AiService.instance.generateReply(
+            prompt: caption,
+            imagePaths: existingPaths,
           );
           await chatApi.addMsgForChatbot(
             'chatbot',
@@ -491,32 +597,40 @@ class SyncQueueService {
     required String receiverId,
     required String prompt,
     required bool useContext,
+    List<String> imagePaths = const [],
   }) async {
+    unawaited(chatApi.setTypingStatus(chatId, true, userId: 'Aurex'));
     try {
       final res = await AiService.instance.generateReply(
         prompt: prompt,
         chatId: chatId,
         useContextSearch: useContext,
+        imagePaths: imagePaths,
       );
       await chatApi.addMessageFast(
         'Aurex AI',
         receiverId,
-        'Aurex AI\n\n$res',
+        res,
         chatId,
         'message',
       );
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      unawaited(chatApi.setTypingStatus(chatId, false, userId: 'Aurex'));
+    }
   }
 
   Future<void> _sendGroupAiReply({
     required String chatId,
     required String groupName,
     required String prompt,
+    List<String> imagePaths = const [],
   }) async {
     try {
       final res = await AiService.instance.generateReply(
         prompt: prompt,
         chatId: chatId,
+        imagePaths: imagePaths,
       );
       await chatApi.addMessageGrp(
         'Aurex AI',

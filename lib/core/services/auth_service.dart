@@ -1,5 +1,6 @@
 import 'package:aera/core/constants/app_constants.dart';
 import 'package:firebase_auth/firebase_auth.dart';
+import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
 
 class AuthService {
@@ -17,6 +18,12 @@ class AuthService {
   bool get isLoggedIn => _auth.currentUser != null;
 
   Future<UserCredential?> signInWithGoogle() async {
+    if (kIsWeb) {
+      final provider = GoogleAuthProvider()
+        ..addScope('email')
+        ..addScope('profile');
+      return _auth.signInWithPopup(provider);
+    }
     final GoogleSignInAccount? googleUser = await _googleSignIn.signIn();
     if (googleUser == null) {
       // User cancelled the sign-in flow

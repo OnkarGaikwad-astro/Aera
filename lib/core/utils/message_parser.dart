@@ -29,12 +29,51 @@ class MessageParser {
     return pair.join('__');
   }
 
-  static bool isImageMessage(String msg) {
-    return msg.contains(AppConstants.secretMarker);
+  static Map<String, dynamic>? _tryDecodeJsonMap(String raw) {
+    final trimmed = raw.trimLeft();
+    if (!trimmed.startsWith('{')) return null;
+    try {
+      final decoded = jsonDecode(trimmed);
+      if (decoded is Map) {
+        return Map<String, dynamic>.from(decoded);
+      }
+    } catch (_) {}
+    return null;
   }
 
-  /// Parses `<secretMarker><url>cpn<caption>` safely.
-  static ParsedImageMessage? parseImageMessage(String raw) {
+  static bool isImageMessage(String msg, {String? type}) {
+    if (type == 'image') return true;
+    return parseImageMessage(msg, type: type) != null;
+  }
+
+  static bool isReplyMessage(String msg, {String? type}) {
+    if (type == 'reply') return true;
+    final json = _tryDecodeJsonMap(msg);
+    if (json != null && json.containsKey('body')) return true;
+    return msg.contains('rpy');
+  }
+
+  /// Parses structured image JSON `{"url": ..., "caption": ...}`, plain URL
+  /// when `type == 'image'`, or legacy `<secretMarker><url>cpn<caption>`.
+  static ParsedImageMessage? parseImageMessage(String raw, {String? type}) {
+    final json = _tryDecodeJsonMap(raw);
+    if (json != null) {
+      final url = json['url']?.toString().trim() ?? '';
+      if (url.isNotEmpty) {
+        return ParsedImageMessage(
+          imageUrl: url,
+          caption: json['caption']?.toString().trim() ?? '',
+        );
+      }
+    }
+
+    if (type == 'image') {
+      final trimmed = raw.trim();
+      if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+        return ParsedImageMessage(imageUrl: trimmed, caption: '');
+      }
+    }
+
     if (!raw.contains(AppConstants.secretMarker)) return null;
     final afterMarker = raw.split(AppConstants.secretMarker).last;
     final cpnIndex = afterMarker.indexOf(AppConstants.captionDelimiter);
@@ -49,12 +88,25 @@ class MessageParser {
   }
 
   static String encodeImageMessage(String url, String caption) {
-    return '${AppConstants.secretMarker}$url${AppConstants.captionDelimiter}$caption';
+    final trimmedCaption = caption.trim();
+    return jsonEncode({
+      'url': url,
+      if (trimmedCaption.isNotEmpty) 'caption': trimmedCaption,
+    });
   }
 
-  /// Parses `<senderName> rpy <quotedMsg> rpy <replyText>` safely even if
-  /// the body itself contains `"rpy"`.
+  /// Parses structured reply JSON `{"sender": ..., "quoted": ..., "body": ...}`
+  /// or legacy `<senderName> rpy <quotedMsg> rpy <replyText>`.
   static ParsedReplyMessage parseReplyMessage(String raw) {
+    final json = _tryDecodeJsonMap(raw);
+    if (json != null && json.containsKey('body')) {
+      return ParsedReplyMessage(
+        senderName: json['sender']?.toString().trim() ?? '',
+        quotedBody: json['quoted']?.toString().trim() ?? '',
+        replyBody: json['body']?.toString().trim() ?? '',
+      );
+    }
+
     final parts = raw.split('rpy');
     if (parts.length < 3) {
       return ParsedReplyMessage(
@@ -79,32 +131,37 @@ class MessageParser {
     required String replyText,
   }) {
     final quotedPreview = extractDisplayPreview(originalMsg);
-    return '$senderName rpy $quotedPreview rpy $replyText';
+    return jsonEncode({
+      'sender': senderName,
+      'quoted': quotedPreview,
+      'body': replyText,
+    });
   }
 
-  static String extractDisplayPreview(String raw) {
-    if (raw.contains('rpy')) {
+  static String extractDisplayPreview(String raw, {String? type}) {
+    if (isReplyMessage(raw, type: type)) {
       return parseReplyMessage(raw).replyBody;
     }
-    if (isImageMessage(raw)) {
-      final img = parseImageMessage(raw);
-      if (img != null && img.caption.isNotEmpty) {
-        return img.caption;
-      }
-      return '◯ Image';
+    final img = parseImageMessage(raw, type: type);
+    if (img != null) {
+      return img.caption.isNotEmpty ? img.caption : 'Photo';
     }
     return raw.trim();
   }
 
-  static String formatLastMessagePreview(String raw) {
+  static String formatLastMessagePreview(String raw, {String? type}) {
     if (raw.isEmpty) return 'Send first message';
-    if (isImageMessage(raw) && !raw.contains('rpy')) {
-      return ' ◯ Image';
-    }
-    if (raw.contains('rpy')) {
+    if (isReplyMessage(raw, type: type)) {
       final reply = parseReplyMessage(raw);
-      if (isImageMessage(reply.replyBody)) return ' ◯ Image';
+      final replyImg = parseImageMessage(reply.replyBody);
+      if (replyImg != null) {
+        return replyImg.caption.isNotEmpty ? replyImg.caption : 'Photo';
+      }
       return reply.replyBody.isEmpty ? 'Send first message' : reply.replyBody;
+    }
+    final img = parseImageMessage(raw, type: type);
+    if (img != null) {
+      return img.caption.isNotEmpty ? img.caption : 'Photo';
     }
     return raw;
   }

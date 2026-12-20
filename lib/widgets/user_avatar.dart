@@ -1,6 +1,8 @@
 import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/constants/app_constants.dart';
+import 'package:aera/core/services/avatar_cache_service.dart';
 import 'package:aera/core/utils/message_parser.dart';
+import 'package:aera/widgets/cached_chat_image.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -21,25 +23,36 @@ class UserAvatar extends StatelessWidget {
   Widget build(BuildContext context) {
     final resolvedUrl =
         imageUrl.isNotEmpty ? imageUrl : AppConstants.defaultAvatarUrl;
+    final cachedBytes = AvatarCacheService.instance.getCachedBytes(resolvedUrl);
+    if (cachedBytes == null) {
+      AvatarCacheService.instance.cacheUrl(resolvedUrl);
+    }
+
     return SizedBox(
       height: size,
       width: size,
       child: ClipRRect(
         borderRadius: BorderRadius.circular(borderRadius),
-        child: CachedNetworkImage(
-          imageUrl: resolvedUrl,
-          fit: BoxFit.cover,
-          fadeInDuration: Duration.zero,
-          fadeOutDuration: Duration.zero,
-          placeholder: (_, _) => const Center(
-            child: SizedBox(
-              height: 20,
-              width: 20,
-              child: CircularProgressIndicator(strokeWidth: 2),
-            ),
-          ),
-          errorWidget: (_, _, _) => const Icon(Icons.broken_image),
-        ),
+        child: cachedBytes != null
+            ? Image.memory(
+                cachedBytes,
+                fit: BoxFit.cover,
+                gaplessPlayback: true,
+              )
+            : CachedNetworkImage(
+                imageUrl: resolvedUrl,
+                fit: BoxFit.cover,
+                fadeInDuration: Duration.zero,
+                fadeOutDuration: Duration.zero,
+                placeholder: (_, _) => const Center(
+                  child: SizedBox(
+                    height: 20,
+                    width: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  ),
+                ),
+                errorWidget: (_, _, _) => const Icon(Icons.person_rounded),
+              ),
       ),
     );
   }
@@ -246,9 +259,10 @@ void showFullScreenImageDialog(BuildContext context, String imageUrl) {
             child: InteractiveViewer(
               minScale: 1,
               maxScale: 5,
-              child: CachedNetworkImage(
+              child: CachedChatImage(
                 imageUrl: imageUrl,
                 filterQuality: FilterQuality.high,
+                fit: BoxFit.contain,
                 placeholder: (_, _) => const SizedBox(
                   height: 220,
                   child: Center(

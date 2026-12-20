@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/constants/app_constants.dart';
@@ -18,15 +17,22 @@ import 'package:aera/widgets/chat/typing_indicator.dart';
 import 'package:aera/widgets/message_tile.dart';
 import 'package:aera/widgets/user_avatar.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class GroupChatPage extends StatefulWidget {
   final String chatId;
+  final List<XFile> initialImages;
 
-  const GroupChatPage({super.key, required this.chatId});
+  const GroupChatPage({
+    super.key,
+    required this.chatId,
+    this.initialImages = const [],
+  });
 
   @override
   State<GroupChatPage> createState() => _GroupChatPageState();
@@ -47,9 +53,11 @@ class _GroupChatPageState extends State<GroupChatPage>
 
   String _groupName = 'Group';
   int _memberCount = 0;
-  bool _otherUserTyping = false;
+  final Map<String, Timer> _typingExpiryTimers = {};
+  final Map<String, String> _memberNames = {};
+  final Map<String, String> _memberPics = {};
   bool _showScrollToBottom = false;
-  File? _selectedImage;
+  final List<XFile> _selectedImages = [];
   int? _replyIndex;
   String _draftText = '';
   DateTime? _lastTypingSentAt;
@@ -59,6 +67,9 @@ class _GroupChatPageState extends State<GroupChatPage>
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_handleScroll);
+    if (widget.initialImages.isNotEmpty) {
+      _selectedImages.addAll(widget.initialImages);
+    }
     _myEmail = AuthService.instance.currentEmail ?? '';
     _myName = AuthService.instance.currentDisplayName;
 
@@ -86,7 +97,55 @@ class _GroupChatPageState extends State<GroupChatPage>
     try {
       final members = await chatApi.getGroupMembers(widget.chatId);
       if (mounted) setState(() => _memberCount = members.length);
+      if (members.isNotEmpty && members[0]['members'] is List) {
+        final users = await chatApi.getUsersByIds(members[0]['members'] as List);
+        if (!mounted) return;
+        for (final u in users) {
+          final uid = u['user_id']?.toString() ?? '';
+          final name = u['name']?.toString() ?? '';
+          final pic = u['profile_pic']?.toString() ?? '';
+          if (uid.isNotEmpty && name.isNotEmpty) {
+            _memberNames[uid] = name;
+          }
+          if (uid.isNotEmpty && pic.isNotEmpty) {
+            _memberPics[uid] = pic;
+          }
+        }
+        if (mounted) setState(() {});
+      }
     } catch (_) {}
+  }
+
+  String? get _activeTypingUid {
+    if (_typingExpiryTimers.isNotEmpty) {
+      return _typingExpiryTimers.keys.first;
+    }
+    return null;
+  }
+
+  List<String> get _typingAvatarSources {
+    if (_typingExpiryTimers.isNotEmpty) {
+      return _typingExpiryTimers.keys.map((uid) {
+        if (uid == 'Aurex' || uid == 'chatbot') {
+          return 'asset:assets/images/ai.png';
+        }
+        return _memberPics[uid] ?? AppConstants.defaultAvatarUrl;
+      }).toList();
+    }
+    return const [];
+  }
+
+  String? get _typingSummary {
+    if (_typingExpiryTimers.length > 1) {
+      return '${_typingExpiryTimers.length} people are typing';
+    }
+    final uid = _activeTypingUid;
+    if (uid == null) return null;
+    if (uid == 'Aurex' || uid == 'chatbot') {
+      return 'Aurex is typing';
+    }
+    final name = _memberNames[uid] ?? uid.split('@').first;
+    return '$name is typing';
   }
 
   void _initRealtime() {
@@ -105,10 +164,18 @@ class _GroupChatPageState extends State<GroupChatPage>
           ),
           callback: (payload) {
             final data = payload.newRecord;
-            if (data['user_id'] == _myEmail || !mounted) return;
-            setState(() {
-              _otherUserTyping = data['is_typing'] == true;
-            });
+            final uid = data['user_id']?.toString() ?? '';
+            if (uid.isEmpty || uid == _myEmail || !mounted) return;
+            _typingExpiryTimers[uid]?.cancel();
+            if (data['is_typing'] == true) {
+              _typingExpiryTimers[uid] = Timer(const Duration(seconds: 4), () {
+                _typingExpiryTimers.remove(uid);
+                if (mounted) setState(() {});
+              });
+            } else {
+              _typingExpiryTimers.remove(uid);
+            }
+            setState(() {});
           },
         )
         .subscribe();
@@ -128,9 +195,11 @@ class _GroupChatPageState extends State<GroupChatPage>
         )
         .subscribe();
 
-    _fcmSub = FirebaseMessaging.onMessage.listen((_) {
-      if (mounted) _syncNewMessages();
-    });
+    if (!kIsWeb) {
+      _fcmSub = FirebaseMessaging.onMessage.listen((_) {
+        if (mounted) _syncNewMessages();
+      });
+    }
   }
 
   void _handleRealtimeMessage(PostgresChangePayload payload) {
@@ -155,6 +224,15 @@ class _GroupChatPageState extends State<GroupChatPage>
     if (payload.eventType == PostgresChangeEvent.insert) {
       AppState.instance.appendMessage(widget.chatId, mapped);
       if (mapped['user_sent'] == 'no') {
+        final senderId = mapped['sender_id']?.toString() ?? '';
+        _typingExpiryTimers.remove(senderId)?.cancel();
+        if (senderId == 'chatbot' ||
+            senderId == 'Aurex' ||
+            mapped['sender_name']?.toString() == 'Aurex') {
+          _typingExpiryTimers.remove('Aurex')?.cancel();
+          AppState.instance.setChatTyping(widget.chatId, null);
+        }
+        if (mounted) setState(() {});
         SoundService.instance.playReceive();
         chatApi.markMsgSeen(
           widget.chatId,
@@ -180,20 +258,30 @@ class _GroupChatPageState extends State<GroupChatPage>
   }
 
   void _markIncomingMessagesSeen() {
-    AppState.instance.markChatSeenLocally(widget.chatId, _myEmail);
-    chatApi.markLastMsgSeen(widget.chatId);
     final messages = AppState.instance.getChatMessages(widget.chatId);
-    for (final msg in messages) {
-      if (msg['user_sent'] == 'no') {
-        final seenMap = MessageParser.decodeSeenMap(msg['msg_seen']);
-        if (seenMap[_myEmail] == false) {
-          chatApi.markMsgSeen(
-            widget.chatId,
-            msg['conversation_id'],
-            msg['msg_seen'],
-          );
-        }
-      }
+    final unread = messages.where((msg) {
+      if (msg['user_sent'] != 'no') return false;
+      final seenMap = MessageParser.decodeSeenMap(msg['msg_seen']);
+      return seenMap[_myEmail] == false;
+    }).toList();
+
+    // Update local state + Hive first in 0ms
+    AppState.instance.markChatSeenLocally(widget.chatId, _myEmail);
+
+    // Sync to Supabase in parallel
+    unawaited(chatApi.markLastMsgSeen(widget.chatId));
+    if (unread.isNotEmpty) {
+      unawaited(
+        Future.wait(
+          unread.map(
+            (msg) => chatApi.markMsgSeen(
+              widget.chatId,
+              msg['conversation_id'],
+              msg['msg_seen'],
+            ),
+          ),
+        ),
+      );
     }
   }
 
@@ -208,25 +296,33 @@ class _GroupChatPageState extends State<GroupChatPage>
 
     final now = DateTime.now();
     if (_lastTypingSentAt == null ||
-        now.difference(_lastTypingSentAt!) > const Duration(milliseconds: 1200)) {
+        now.difference(_lastTypingSentAt!) > const Duration(milliseconds: 1500)) {
       _lastTypingSentAt = now;
       chatApi.setTypingStatus(widget.chatId, true);
     }
 
     _typingTimer?.cancel();
-    _typingTimer = Timer(const Duration(milliseconds: 1500), () {
+    _typingTimer = Timer(const Duration(milliseconds: 2200), () {
       _lastTypingSentAt = null;
       chatApi.setTypingStatus(widget.chatId, false);
     });
   }
 
+  Future<void> _pickImages() async {
+    HapticFeedback.selectionClick();
+    final imgs = await MediaService.instance.pickMultipleImagesFromGallery();
+    if (imgs.isNotEmpty && mounted) {
+      setState(() => _selectedImages.addAll(imgs));
+    }
+  }
+
   Future<void> _handleSend() async {
     final text = _msgController.text.trim();
-    final imageFile = _selectedImage;
+    final imageFiles = List<XFile>.from(_selectedImages);
     final replyIdx = _replyIndex;
     final currentMessages = AppState.instance.getChatMessages(widget.chatId);
 
-    if (text.isEmpty && imageFile == null) return;
+    if (text.isEmpty && imageFiles.isEmpty) return;
 
     _typingTimer?.cancel();
     _lastTypingSentAt = null;
@@ -236,20 +332,32 @@ class _GroupChatPageState extends State<GroupChatPage>
     setState(() {
       _draftText = '';
       _replyIndex = null;
+      _selectedImages.clear();
     });
 
     HapticFeedback.heavyImpact();
     SoundService.instance.playSendPop();
 
-    if (imageFile != null) {
-      setState(() => _selectedImage = null);
-      await SyncQueueService.instance.enqueueGroupImage(
-        chatId: widget.chatId,
-        senderEmail: _myEmail,
-        groupName: _groupName,
-        imagePath: imageFile.path,
-        caption: text,
-      );
+    if (text.contains('@Aurex')) {
+      _typingExpiryTimers['Aurex']?.cancel();
+      _typingExpiryTimers['Aurex'] = Timer(const Duration(seconds: 10), () {
+        _typingExpiryTimers.remove('Aurex');
+        if (mounted) setState(() {});
+      });
+      AppState.instance.setChatTyping(widget.chatId, 'Aurex');
+      setState(() {});
+    }
+
+    if (imageFiles.isNotEmpty) {
+      for (int i = 0; i < imageFiles.length; i++) {
+        await SyncQueueService.instance.enqueueGroupImage(
+          chatId: widget.chatId,
+          senderEmail: _myEmail,
+          groupName: _groupName,
+          imagePath: imageFiles[i].path,
+          caption: i == 0 ? text : '',
+        );
+      }
     } else if (replyIdx != null &&
         replyIdx < currentMessages.length &&
         text.isNotEmpty) {
@@ -392,6 +500,10 @@ class _GroupChatPageState extends State<GroupChatPage>
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _typingTimer?.cancel();
+    for (final timer in _typingExpiryTimers.values) {
+      timer.cancel();
+    }
+    _typingExpiryTimers.clear();
     _autoSyncTimer?.cancel();
     _fcmSub?.cancel();
     _messageChannel?.unsubscribe();
@@ -490,20 +602,25 @@ class _GroupChatPageState extends State<GroupChatPage>
                               color: Colors.white,
                             ),
                           ),
-                          Text(
-                            _otherUserTyping
-                                ? 'Typing...'
-                                : (_memberCount > 0
-                                    ? '$_memberCount member${_memberCount == 1 ? '' : 's'} • Tap for info'
-                                    : 'Tap for group info'),
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.spaceGrotesk(
-                              fontSize: 11,
-                              color: _otherUserTyping
-                                  ? const Color(0xFF4ADE80)
-                                  : Colors.white70,
-                              fontWeight: FontWeight.w500,
-                            ),
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 180),
+                            child: _typingExpiryTimers.isNotEmpty
+                                ? AppBarTypingText(
+                                    key: const ValueKey('grp_typing'),
+                                    text: _typingSummary ?? 'Someone is typing',
+                                  )
+                                : Text(
+                                    _memberCount > 0
+                                        ? '$_memberCount member${_memberCount == 1 ? '' : 's'} • Tap for info'
+                                        : 'Tap for group info',
+                                    key: const ValueKey('grp_status'),
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.spaceGrotesk(
+                                      fontSize: 11,
+                                      color: Colors.white70,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
                           ),
                         ],
                       ),
@@ -768,7 +885,11 @@ class _GroupChatPageState extends State<GroupChatPage>
                               },
                             ),
                     ),
-                    TypingIndicator(isTyping: _otherUserTyping),
+                    TypingIndicator(
+                      isTyping: _typingExpiryTimers.isNotEmpty,
+                      label: _typingSummary,
+                      avatarSources: _typingAvatarSources,
+                    ),
                     const SizedBox(height: 69),
                   ],
                 ),
@@ -814,12 +935,15 @@ class _GroupChatPageState extends State<GroupChatPage>
                     currentUserName: _myName,
                     draftText: _draftText,
                     isDark: isDark,
-                    selectedImage: _selectedImage,
+                    selectedImages: _selectedImages,
                     replyingToMessage:
                         _replyIndex != null && _replyIndex! < messages.length
                             ? messages[_replyIndex!]
                             : null,
-                    onClearImage: () => setState(() => _selectedImage = null),
+                    onClearImage: () => setState(() => _selectedImages.clear()),
+                    onRemoveImageAt: (idx) =>
+                        setState(() => _selectedImages.removeAt(idx)),
+                    onAddMoreImages: _pickImages,
                     onCancelReply: () => setState(() => _replyIndex = null),
                   ),
                 ),
@@ -832,14 +956,7 @@ class _GroupChatPageState extends State<GroupChatPage>
                     hintText: 'Send across galaxy . . .',
                     onChanged: _onTypingChanged,
                     onSend: _handleSend,
-                    onPickImage: () async {
-                      HapticFeedback.selectionClick();
-                      final img =
-                          await MediaService.instance.pickImageFromGallery();
-                      if (img != null && mounted) {
-                        setState(() => _selectedImage = img);
-                      }
-                    },
+                    onPickImage: _pickImages,
                     onInsertMention: () {
                       HapticFeedback.heavyImpact();
                       if (!_msgController.text.startsWith('@Aurex')) {

@@ -4,6 +4,7 @@ import 'package:aera/screens/chat/chat_page.dart';
 import 'package:aera/screens/chat/group_chat_page.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 
@@ -45,6 +46,7 @@ class NotificationService {
   bool _initialized = false;
 
   Future<void> initialize() async {
+    if (kIsWeb) return;
     if (_initialized) return;
     _initialized = true;
 
@@ -68,10 +70,12 @@ class NotificationService {
   }
 
   Future<void> requestPermission() async {
+    if (kIsWeb) return;
     await FirebaseMessaging.instance.requestPermission();
   }
 
   Future<void> showForegroundNotification(RemoteMessage message) async {
+    if (kIsWeb) return;
     final subtitle = message.data['subtitle'] ?? '';
     final body = message.notification?.body ?? '';
     final displayBody =

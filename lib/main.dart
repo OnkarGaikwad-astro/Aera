@@ -5,6 +5,7 @@ import 'package:aera/core/constants/app_constants.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/notification_service.dart';
+import 'package:aera/core/services/share_intent_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
 import 'package:aera/firebase_options.dart';
@@ -12,6 +13,7 @@ import 'package:aera/screens/auth/login_page.dart';
 import 'package:aera/screens/home/home_page.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:google_fonts/google_fonts.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -62,31 +64,36 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   }
 
   Future<void> _initApp() async {
-    await NotificationService.instance.requestPermission();
+    if (!kIsWeb) {
+      await NotificationService.instance.requestPermission();
 
-    final initialMsg = await FirebaseMessaging.instance.getInitialMessage();
-    if (initialMsg != null) {
-      NotificationService.instance.handleNotificationNavigation(initialMsg);
+      final initialMsg = await FirebaseMessaging.instance.getInitialMessage();
+      if (initialMsg != null) {
+        NotificationService.instance.handleNotificationNavigation(initialMsg);
+      }
+
+      _fcmOpenedSub = FirebaseMessaging.onMessageOpenedApp.listen((message) {
+        NotificationService.instance.handleNotificationNavigation(message);
+      });
+
+      _fcmSub = FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+        final sendId = message.data['send_id']?.toString();
+        if (sendId != null && sendId.isNotEmpty && !sendId.contains('@')) {
+          chatApi.syncNewMessages(
+            sendId,
+            afterTimestamp: AppState.instance.getLastTimestamp(sendId),
+          );
+        } else {
+          _refreshAllChats();
+        }
+        NotificationService.instance.showForegroundNotification(message);
+      });
     }
 
-    _fcmOpenedSub = FirebaseMessaging.onMessageOpenedApp.listen((message) {
-      NotificationService.instance.handleNotificationNavigation(message);
-    });
-
-    _fcmSub = FirebaseMessaging.onMessage.listen((RemoteMessage message) {
-      final sendId = message.data['send_id']?.toString();
-      if (sendId != null && sendId.isNotEmpty && !sendId.contains('@')) {
-        chatApi.syncNewMessages(
-          sendId,
-          afterTimestamp: AppState.instance.getLastTimestamp(sendId),
-        );
-      } else {
-        _refreshAllChats();
-      }
-      NotificationService.instance.showForegroundNotification(message);
-    });
-
     SyncQueueService.instance.startAutoRetry();
+    if (!kIsWeb) {
+      ShareIntentService.instance.initialize();
+    }
     _presenceHeartbeat = Timer.periodic(const Duration(seconds: 30), (_) {
       if (AuthService.instance.isLoggedIn) {
         chatApi.setOnline();
@@ -213,6 +220,36 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             ),
           ),
           title: AppConstants.appName,
+          builder: (context, child) {
+            if (!kIsWeb || child == null) return child ?? const SizedBox.shrink();
+            final width = MediaQuery.sizeOf(context).width;
+            if (width <= 560) return child;
+            return ColoredBox(
+              color: isDark ? const Color(0xFF060811) : const Color(0xFFDCE4F2),
+              child: Center(
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 460),
+                  margin: const EdgeInsets.symmetric(vertical: 14),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(24),
+                    border: Border.all(
+                      color: isDark ? kInputBorder : const Color(0xFFC8D5EA),
+                      width: 1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: isDark ? 0.55 : 0.14),
+                        blurRadius: 32,
+                        offset: const Offset(0, 12),
+                      ),
+                    ],
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: child,
+                ),
+              ),
+            );
+          },
           home: AuthService.instance.isLoggedIn
               ? MyHomePage(toggleTheme: AppState.instance.toggleTheme)
               : LoginPage(toggleTheme: AppState.instance.toggleTheme),

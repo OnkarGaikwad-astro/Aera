@@ -7,6 +7,7 @@ import 'package:aera/core/services/sync_queue_service.dart';
 import 'package:aera/screens/auth/login_page.dart';
 import 'package:aera/screens/settings/about_developer_page.dart';
 import 'package:aera/widgets/user_avatar.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -686,8 +687,22 @@ class _SettingsPageState extends State<SettingsPage> {
               _TapSettingTile(
                 icon: Icons.tune_rounded,
                 title: 'System Notifications',
-                subtitle: 'Manage OS push notification permissions',
-                onTap: () => openAppSettings(),
+                subtitle: kIsWeb
+                    ? 'Manage notifications in your browser settings'
+                    : 'Manage OS push notification permissions',
+                onTap: () {
+                  if (kIsWeb) {
+                    ScaffoldMessenger.of(context).showSnackBar(
+                      const SnackBar(
+                        content: Text(
+                          'Manage site notifications from your browser address bar.',
+                        ),
+                      ),
+                    );
+                    return;
+                  }
+                  openAppSettings();
+                },
               ),
               const _GroupDivider(),
               _TapSettingTile(

@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:io';
 
 import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/constants/app_constants.dart';
@@ -16,17 +15,25 @@ import 'package:aera/widgets/chat/chat_input_bar.dart';
 import 'package:aera/widgets/chat/message_bubble.dart';
 import 'package:aera/widgets/chat/typing_indicator.dart';
 import 'package:aera/widgets/message_tile.dart';
+import 'package:aera/widgets/online_buddy_badge.dart';
 import 'package:aera/widgets/user_avatar.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class ChatPage extends StatefulWidget {
   final String contactId;
+  final List<XFile> initialImages;
 
-  const ChatPage({super.key, required this.contactId});
+  const ChatPage({
+    super.key,
+    required this.contactId,
+    this.initialImages = const [],
+  });
 
   @override
   State<ChatPage> createState() => _ChatPageState();
@@ -44,14 +51,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   RealtimeChannel? _messageChannel;
   StreamSubscription<RemoteMessage>? _fcmSub;
   Timer? _typingTimer;
+  Timer? _remoteTypingTimeout;
+  Timer? _aurexTypingTimeout;
   Timer? _autoSyncTimer;
 
   bool _isOnline = false;
   bool _otherUserTyping = false;
+  bool _aurexTyping = false;
   bool _isVecEnabled = false;
   bool _showScrollToBottom = false;
   String? _lastSeen;
-  File? _selectedImage;
+  final List<XFile> _selectedImages = [];
   int? _replyIndex;
   String _draftText = '';
   DateTime? _lastTypingSentAt;
@@ -61,6 +71,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     super.initState();
     WidgetsBinding.instance.addObserver(this);
     _scrollController.addListener(_handleScroll);
+    if (widget.initialImages.isNotEmpty) {
+      _selectedImages.addAll(widget.initialImages);
+    }
     _myEmail = AuthService.instance.currentEmail ?? '';
     _myName = AuthService.instance.currentDisplayName;
     _chatId = MessageParser.buildChatId(_myEmail, widget.contactId);
@@ -76,6 +89,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   Future<void> _initPresenceAndRealtime() async {
+    _isOnline = AppState.instance.onlineUsers.value[widget.contactId] ?? false;
+    if (mounted && _isOnline) setState(() {});
+
     final results = await Future.wait([
       chatApi.getUserPresence(widget.contactId),
       chatApi.getLastSeen(widget.contactId),
@@ -99,8 +115,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ),
           callback: (payload) {
             if (!mounted) return;
+            final active = SupabaseChatApi.isPresenceActive(payload.newRecord);
+            AppState.instance.setUserPresenceLocally(widget.contactId, active);
             setState(() {
-              _isOnline = SupabaseChatApi.isPresenceActive(payload.newRecord);
+              _isOnline = active;
             });
           },
         )
@@ -119,10 +137,28 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ),
           callback: (payload) {
             final data = payload.newRecord;
-            if (data['user_id'] == _myEmail || !mounted) return;
-            setState(() {
-              _otherUserTyping = data['is_typing'] == true;
-            });
+            final uid = data['user_id']?.toString() ?? '';
+            if (uid == _myEmail || !mounted) return;
+            final isTyping = data['is_typing'] == true;
+            if (uid == 'Aurex' || uid == 'Aurex AI' || uid == 'chatbot') {
+              _aurexTypingTimeout?.cancel();
+              if (isTyping) {
+                _aurexTypingTimeout = Timer(const Duration(seconds: 15), () {
+                  if (mounted) setState(() => _aurexTyping = false);
+                });
+              }
+              setState(() => _aurexTyping = isTyping);
+            } else {
+              _remoteTypingTimeout?.cancel();
+              if (isTyping) {
+                _remoteTypingTimeout = Timer(const Duration(seconds: 4), () {
+                  if (mounted) setState(() => _otherUserTyping = false);
+                });
+              }
+              setState(() {
+                _otherUserTyping = isTyping;
+              });
+            }
           },
         )
         .subscribe();
@@ -142,9 +178,11 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         )
         .subscribe();
 
-    _fcmSub = FirebaseMessaging.onMessage.listen((_) {
-      if (mounted) _syncNewMessages();
-    });
+    if (!kIsWeb) {
+      _fcmSub = FirebaseMessaging.onMessage.listen((_) {
+        if (mounted) _syncNewMessages();
+      });
+    }
   }
 
   void _handleRealtimeMessage(PostgresChangePayload payload) {
@@ -167,6 +205,21 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (payload.eventType == PostgresChangeEvent.insert) {
       AppState.instance.appendMessage(_chatId, mapped);
       if (mapped['user_sent'] == 'no') {
+        final senderId = mapped['sender_id']?.toString() ?? '';
+        final senderName = mapped['sender_name']?.toString() ?? '';
+        if (senderId == 'chatbot' ||
+            senderId == 'Aurex' ||
+            senderId == 'Aurex AI' ||
+            senderName == 'Aurex' ||
+            senderName == 'Aurex AI') {
+          _aurexTypingTimeout?.cancel();
+          if (_aurexTyping && mounted) setState(() => _aurexTyping = false);
+        } else {
+          _remoteTypingTimeout?.cancel();
+          if (_otherUserTyping && mounted) {
+            setState(() => _otherUserTyping = false);
+          }
+        }
         SoundService.instance.playReceive();
         chatApi.markMsgSeen(
           _chatId,
@@ -192,16 +245,30 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   }
 
   void _markIncomingMessagesSeen() {
-    AppState.instance.markChatSeenLocally(_chatId, _myEmail);
-    chatApi.markLastMsgSeen(_chatId);
     final messages = AppState.instance.getChatMessages(_chatId);
-    for (final msg in messages) {
-      if (msg['user_sent'] == 'no') {
-        final seenMap = MessageParser.decodeSeenMap(msg['msg_seen']);
-        if (seenMap[_myEmail] == false) {
-          chatApi.markMsgSeen(_chatId, msg['conversation_id'], msg['msg_seen']);
-        }
-      }
+    final unread = messages.where((msg) {
+      if (msg['user_sent'] != 'no') return false;
+      final seenMap = MessageParser.decodeSeenMap(msg['msg_seen']);
+      return seenMap[_myEmail] == false;
+    }).toList();
+
+    // Update local state + Hive first in 0ms
+    AppState.instance.markChatSeenLocally(_chatId, _myEmail);
+
+    // Sync to Supabase in parallel
+    unawaited(chatApi.markLastMsgSeen(_chatId));
+    if (unread.isNotEmpty) {
+      unawaited(
+        Future.wait(
+          unread.map(
+            (msg) => chatApi.markMsgSeen(
+              _chatId,
+              msg['conversation_id'],
+              msg['msg_seen'],
+            ),
+          ),
+        ),
+      );
     }
   }
 
@@ -216,25 +283,33 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
     final now = DateTime.now();
     if (_lastTypingSentAt == null ||
-        now.difference(_lastTypingSentAt!) > const Duration(milliseconds: 1200)) {
+        now.difference(_lastTypingSentAt!) > const Duration(milliseconds: 1500)) {
       _lastTypingSentAt = now;
       chatApi.setTypingStatus(_chatId, true);
     }
 
     _typingTimer?.cancel();
-    _typingTimer = Timer(const Duration(milliseconds: 1500), () {
+    _typingTimer = Timer(const Duration(milliseconds: 2200), () {
       _lastTypingSentAt = null;
       chatApi.setTypingStatus(_chatId, false);
     });
   }
 
+  Future<void> _pickImages() async {
+    HapticFeedback.selectionClick();
+    final imgs = await MediaService.instance.pickMultipleImagesFromGallery();
+    if (imgs.isNotEmpty && mounted) {
+      setState(() => _selectedImages.addAll(imgs));
+    }
+  }
+
   Future<void> _handleSend() async {
     final text = _msgController.text.trim();
-    final imageFile = _selectedImage;
+    final imageFiles = List<XFile>.from(_selectedImages);
     final replyIdx = _replyIndex;
     final currentMessages = AppState.instance.getChatMessages(_chatId);
 
-    if (text.isEmpty && imageFile == null) return;
+    if (text.isEmpty && imageFiles.isEmpty) return;
 
     _typingTimer?.cancel();
     _lastTypingSentAt = null;
@@ -244,20 +319,30 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     setState(() {
       _draftText = '';
       _replyIndex = null;
+      _selectedImages.clear();
     });
 
     HapticFeedback.heavyImpact();
     SoundService.instance.playSendPop();
 
-    if (imageFile != null) {
-      setState(() => _selectedImage = null);
-      await SyncQueueService.instance.enqueueDirectImage(
-        chatId: _chatId,
-        senderEmail: _myEmail,
-        receiverId: widget.contactId,
-        imagePath: imageFile.path,
-        caption: text,
-      );
+    if (text.contains('@Aurex')) {
+      _aurexTypingTimeout?.cancel();
+      _aurexTypingTimeout = Timer(const Duration(seconds: 10), () {
+        if (mounted) setState(() => _aurexTyping = false);
+      });
+      setState(() => _aurexTyping = true);
+    }
+
+    if (imageFiles.isNotEmpty) {
+      for (int i = 0; i < imageFiles.length; i++) {
+        await SyncQueueService.instance.enqueueDirectImage(
+          chatId: _chatId,
+          senderEmail: _myEmail,
+          receiverId: widget.contactId,
+          imagePath: imageFiles[i].path,
+          caption: i == 0 ? text : '',
+        );
+      }
     } else if (replyIdx != null &&
         replyIdx < currentMessages.length &&
         text.isNotEmpty) {
@@ -408,6 +493,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   void dispose() {
     WidgetsBinding.instance.removeObserver(this);
     _typingTimer?.cancel();
+    _remoteTypingTimeout?.cancel();
+    _aurexTypingTimeout?.cancel();
     _autoSyncTimer?.cancel();
     _fcmSub?.cancel();
     _messageChannel?.unsubscribe();
@@ -497,19 +584,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                         ),
                         if (_isOnline)
                           Positioned(
-                            right: 1,
-                            bottom: 1,
-                            child: Container(
-                              width: 12,
-                              height: 12,
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF4ADE80),
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: isDark ? kSentMessage : kTextHint,
-                                  width: 2,
-                                ),
-                              ),
+                            right: -2,
+                            bottom: 0,
+                            child: OnlineBuddyBadge(
+                              borderColor: isDark ? kSentMessage : kTextHint,
+                              visorColor:
+                                  isDark ? kBackground : Colors.white,
+                              eyeColor: isDark
+                                  ? const Color(0xFF86EFAC)
+                                  : const Color(0xFF15803D),
                             ),
                           ),
                       ],
@@ -530,22 +613,34 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                             ),
                           ),
                           if (_otherUserTyping ||
+                              _aurexTyping ||
                               _isOnline ||
                               (_lastSeen != null && _lastSeen!.isNotEmpty))
-                            Text(
-                              _otherUserTyping
-                                  ? 'Typing...'
-                                  : (_isOnline
-                                        ? 'Online'
-                                        : 'Last seen ${_lastSeen!.replaceAll('\n', ' ').trim()}'),
-                              overflow: TextOverflow.ellipsis,
-                              style: GoogleFonts.spaceGrotesk(
-                                fontSize: 11,
-                                color: (_otherUserTyping || _isOnline)
-                                    ? const Color(0xFF4ADE80)
-                                    : Colors.white70,
-                                fontWeight: FontWeight.w500,
-                              ),
+                            AnimatedSwitcher(
+                              duration: const Duration(milliseconds: 180),
+                              child: (_otherUserTyping || _aurexTyping)
+                                  ? AppBarTypingText(
+                                      key: const ValueKey('appbar_typing'),
+                                      text: (_otherUserTyping && _aurexTyping)
+                                          ? '$name & Aurex are typing'
+                                          : (_aurexTyping
+                                              ? 'Aurex is thinking'
+                                              : 'typing'),
+                                    )
+                                  : Text(
+                                      _isOnline
+                                          ? 'Online'
+                                          : 'Last seen ${_lastSeen!.replaceAll('\n', ' ').trim()}',
+                                      key: const ValueKey('appbar_status'),
+                                      overflow: TextOverflow.ellipsis,
+                                      style: GoogleFonts.spaceGrotesk(
+                                        fontSize: 11,
+                                        color: _isOnline
+                                            ? const Color(0xFF4ADE80)
+                                            : Colors.white70,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
                             ),
                         ],
                       ),
@@ -818,7 +913,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                               },
                             ),
                     ),
-                    TypingIndicator(isTyping: _otherUserTyping),
+                    TypingIndicator(
+                      isTyping: _otherUserTyping || _aurexTyping,
+                      avatarSources: [
+                        if (_otherUserTyping && _aurexTyping)
+                          AppState.instance
+                                  .findContactById(widget.contactId)?['profile_pic']
+                                  ?.toString() ??
+                              AppConstants.defaultAvatarUrl,
+                        if (_aurexTyping) 'asset:assets/images/ai.png',
+                      ],
+                    ),
                     const SizedBox(height: 69),
                   ],
                 ),
@@ -864,12 +969,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     currentUserName: _myName,
                     draftText: _draftText,
                     isDark: isDark,
-                    selectedImage: _selectedImage,
+                    selectedImages: _selectedImages,
                     replyingToMessage:
                         _replyIndex != null && _replyIndex! < messages.length
                             ? messages[_replyIndex!]
                             : null,
-                    onClearImage: () => setState(() => _selectedImage = null),
+                    onClearImage: () => setState(() => _selectedImages.clear()),
+                    onRemoveImageAt: (idx) =>
+                        setState(() => _selectedImages.removeAt(idx)),
+                    onAddMoreImages: _pickImages,
                     onCancelReply: () => setState(() => _replyIndex = null),
                   ),
                 ),
@@ -882,14 +990,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     hintText: 'Message...',
                     onChanged: _onTypingChanged,
                     onSend: _handleSend,
-                    onPickImage: () async {
-                      HapticFeedback.selectionClick();
-                      final img =
-                          await MediaService.instance.pickImageFromGallery();
-                      if (img != null && mounted) {
-                        setState(() => _selectedImage = img);
-                      }
-                    },
+                    onPickImage: _pickImages,
                     onInsertMention: () {
                       HapticFeedback.heavyImpact();
                       if (!_msgController.text.startsWith('@Aurex')) {

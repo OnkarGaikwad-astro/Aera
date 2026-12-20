@@ -1,22 +1,24 @@
-import 'dart:io';
-
 import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/utils/message_parser.dart';
-import 'package:cached_network_image/cached_network_image.dart';
+import 'package:aera/widgets/cached_chat_image.dart';
+import 'package:aera/widgets/local_image_preview.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:lottie/lottie.dart';
 
 class ChatComposeOverlay extends StatelessWidget {
-  final File? selectedImage;
+  final List<XFile> selectedImages;
   final bool isUploadingImage;
   final Map<String, dynamic>? replyingToMessage;
   final String currentUserName;
   final String draftText;
   final bool isDark;
   final VoidCallback? onClearImage;
+  final ValueChanged<int>? onRemoveImageAt;
+  final VoidCallback? onAddMoreImages;
   final VoidCallback onCancelReply;
 
   const ChatComposeOverlay({
@@ -25,15 +27,17 @@ class ChatComposeOverlay extends StatelessWidget {
     required this.draftText,
     required this.isDark,
     required this.onCancelReply,
-    this.selectedImage,
+    this.selectedImages = const [],
     this.isUploadingImage = false,
     this.replyingToMessage,
     this.onClearImage,
+    this.onRemoveImageAt,
+    this.onAddMoreImages,
   });
 
   @override
   Widget build(BuildContext context) {
-    final hasOverlay = selectedImage != null ||
+    final hasOverlay = selectedImages.isNotEmpty ||
         replyingToMessage != null ||
         draftText.trim().isNotEmpty;
 
@@ -54,12 +58,13 @@ class ChatComposeOverlay extends StatelessWidget {
       child: hasOverlay
           ? Column(
               key: ValueKey(
-                'overlay_${selectedImage != null}_${replyingToMessage?['conversation_id']}_${draftText.isNotEmpty}',
+                'overlay_${selectedImages.length}_${replyingToMessage?['conversation_id']}_${draftText.isNotEmpty}',
               ),
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: [
-                if (selectedImage != null) _buildSelectedImagePreview(context),
+                if (selectedImages.isNotEmpty)
+                  _buildSelectedImagePreview(context),
                 if (replyingToMessage != null) _buildReplyPreview(context),
                 if (replyingToMessage == null && draftText.trim().isNotEmpty)
                   _buildDraftBubble(),
@@ -71,57 +76,148 @@ class ChatComposeOverlay extends StatelessWidget {
 
   Widget _buildSelectedImagePreview(BuildContext context) {
     final c = AppThemeColors.of(context);
-    return Align(
-      alignment: Alignment.centerLeft,
-      child: Padding(
-        padding: const EdgeInsets.only(left: 12, bottom: 8),
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(14),
-            color: c.surface,
-            border: Border.all(color: c.border, width: 1.2),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.18),
-                blurRadius: 10,
-                offset: const Offset(0, 4),
-              ),
-            ],
-          ),
-          padding: const EdgeInsets.all(3),
-          child: Stack(
-            children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(11),
-                child: Image.file(selectedImage!, height: 76),
-              ),
-              if (isUploadingImage)
-                Positioned.fill(
-                  child: Lottie.asset(
-                    'assets/lotties/Loading_Animation_blue.json',
+    final accent = c.isDark ? kPendingBubbleColor : kPrimaryVariant;
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(16),
+          color: c.surface,
+          border: Border.all(color: c.border, width: 1.1),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: c.isDark ? 0.28 : 0.08),
+              blurRadius: 12,
+              offset: const Offset(0, 4),
+            ),
+          ],
+        ),
+        padding: const EdgeInsets.fromLTRB(10, 8, 10, 10),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(Icons.photo_library_outlined, size: 15, color: accent),
+                const SizedBox(width: 6),
+                Text(
+                  '${selectedImages.length} photo${selectedImages.length == 1 ? '' : 's'} selected',
+                  style: GoogleFonts.josefinSans(
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    color: c.textPrimary,
                   ),
                 ),
-              Positioned(
-                right: 4,
-                top: 4,
-                child: GestureDetector(
-                  onTap: onClearImage,
-                  child: Container(
-                    padding: const EdgeInsets.all(3),
-                    decoration: const BoxDecoration(
-                      color: Colors.black54,
-                      shape: BoxShape.circle,
-                    ),
-                    child: const Icon(
-                      Icons.close_rounded,
-                      color: Colors.white,
-                      size: 14,
+                const Spacer(),
+                if (onClearImage != null)
+                  GestureDetector(
+                    onTap: onClearImage,
+                    child: Text(
+                      'Clear',
+                      style: GoogleFonts.josefinSans(
+                        fontSize: 12,
+                        fontWeight: FontWeight.w500,
+                        color: const Color(0xFFD96B6B),
+                      ),
                     ),
                   ),
-                ),
+              ],
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 76,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                itemCount:
+                    selectedImages.length + (onAddMoreImages != null ? 1 : 0),
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (_, index) {
+                  if (index == selectedImages.length) {
+                    return GestureDetector(
+                      onTap: onAddMoreImages,
+                      child: Container(
+                        width: 72,
+                        height: 76,
+                        decoration: BoxDecoration(
+                          color: c.inputBg,
+                          borderRadius: BorderRadius.circular(12),
+                          border: Border.all(color: c.border),
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Icon(
+                              Icons.add_photo_alternate_outlined,
+                              size: 22,
+                              color: accent,
+                            ),
+                            const SizedBox(height: 3),
+                            Text(
+                              'Add',
+                              style: GoogleFonts.josefinSans(
+                                fontSize: 11,
+                                color: c.textSecondary,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }
+
+                  return Stack(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: LocalImagePreview(
+                          path: selectedImages[index].path,
+                          width: 76,
+                          height: 76,
+                          fit: BoxFit.cover,
+                        ),
+                      ),
+                      if (isUploadingImage)
+                        Positioned.fill(
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(12),
+                            child: ColoredBox(
+                              color: Colors.black38,
+                              child: Lottie.asset(
+                                'assets/lotties/Loading_Animation_blue.json',
+                              ),
+                            ),
+                          ),
+                        ),
+                      Positioned(
+                        right: 4,
+                        top: 4,
+                        child: GestureDetector(
+                          onTap: () => onRemoveImageAt != null
+                              ? onRemoveImageAt!(index)
+                              : onClearImage?.call(),
+                          child: Container(
+                            padding: const EdgeInsets.all(3),
+                            decoration: const BoxDecoration(
+                              color: Colors.black54,
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.close_rounded,
+                              color: Colors.white,
+                              size: 13,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  );
+                },
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -245,7 +341,7 @@ class ChatComposeOverlay extends StatelessWidget {
                             if (parsedImage != null)
                               ClipRRect(
                                 borderRadius: BorderRadius.circular(8),
-                                child: CachedNetworkImage(
+                                child: CachedChatImage(
                                   imageUrl: parsedImage.imageUrl,
                                   height: 56,
                                   fit: BoxFit.cover,
@@ -367,7 +463,7 @@ class ChatInputBar extends StatelessWidget {
                     cursorColor: Colors.teal,
                     decoration: InputDecoration(
                       isDense: true,
-                      prefixIcon: showMediaAndMention
+                      prefixIcon: (showMediaAndMention || onPickImage != null)
                           ? IconButton(
                               icon: const Icon(Icons.wallpaper_rounded),
                               color: Colors.black,
@@ -375,7 +471,7 @@ class ChatInputBar extends StatelessWidget {
                               onPressed: onPickImage,
                             )
                           : null,
-                      suffixIcon: showMediaAndMention
+                      suffixIcon: (showMediaAndMention && onInsertMention != null)
                           ? IconButton(
                               icon: const Icon(Icons.alternate_email_rounded),
                               color: Colors.black,

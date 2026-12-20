@@ -3,6 +3,8 @@ import 'package:aera/core/constants/app_constants.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/utils/message_parser.dart';
+import 'package:aera/widgets/cached_chat_image.dart';
+import 'package:aera/widgets/local_image_preview.dart';
 import 'package:aera/widgets/user_avatar.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -18,6 +20,7 @@ class MessageBubble extends StatelessWidget {
   final bool canDeleteForEveryone;
   final bool canDeleteForMe;
   final bool canSaveImage;
+  final bool highlightAurexBubble;
   final VoidCallback onReply;
   final VoidCallback? onDeleteForEveryone;
   final VoidCallback? onDeleteForMe;
@@ -34,6 +37,7 @@ class MessageBubble extends StatelessWidget {
     this.canDeleteForEveryone = true,
     this.canDeleteForMe = true,
     this.canSaveImage = true,
+    this.highlightAurexBubble = true,
     this.onDeleteForEveryone,
     this.onDeleteForMe,
     this.onSaveImage,
@@ -50,17 +54,19 @@ class MessageBubble extends StatelessWidget {
     }
 
     final parsedImage =
-        type != 'reply' ? MessageParser.parseImageMessage(rawMsg) : null;
+        type != 'reply'
+            ? MessageParser.parseImageMessage(rawMsg, type: type)
+            : null;
     final parsedReply =
         type == 'reply' ? MessageParser.parseReplyMessage(rawMsg) : null;
 
-    return GestureDetector(
-      onTap: parsedImage != null
-          ? () {
-              HapticFeedback.selectionClick();
-              showFullScreenImageDialog(context, parsedImage.imageUrl);
-            }
-          : null,
+    final timeStr = MessageParser.formatTime(message['timestamp']);
+
+    return _TapRevealBubble(
+      isSentByMe: isSentByMe,
+      timeStr: timeStr,
+      showSeen: showSeenIndicator,
+      isSeen: isSeen,
       onLongPressStart: (details) => _showContextMenu(
         context,
         details.globalPosition,
@@ -80,7 +86,71 @@ class MessageBubble extends StatelessWidget {
   }
 
   Widget _buildOptimisticBubble(String rawMsg) {
-    if (rawMsg.contains('rpy')) {
+    final localImagePath = message['local_image_path']?.toString();
+    if (localImagePath != null && localImagePath.isNotEmpty) {
+      final caption = message['caption']?.toString().trim() ?? '';
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 10, right: 12, left: 100),
+        child: Align(
+          alignment: Alignment.topRight,
+          child: Container(
+            decoration: const BoxDecoration(
+              color: kPendingBubbleColor,
+              borderRadius: BorderRadius.only(
+                bottomLeft: Radius.circular(15),
+                bottomRight: Radius.circular(15),
+                topLeft: Radius.circular(15),
+              ),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.all(4),
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: LocalImagePreview(
+                      path: localImagePath,
+                      fit: BoxFit.cover,
+                      cacheWidth: 400,
+                      errorBuilder: (_, _, _) => const SizedBox(
+                        height: 120,
+                        child: Center(child: Icon(Icons.broken_image)),
+                      ),
+                    ),
+                  ),
+                ),
+                if (caption.isNotEmpty)
+                  Padding(
+                    padding: const EdgeInsets.only(left: 6, top: 2, right: 6),
+                    child: Text(
+                      caption,
+                      style: GoogleFonts.josefinSans(color: Colors.black),
+                    ),
+                  ),
+                const Align(
+                  alignment: Alignment.bottomRight,
+                  child: Padding(
+                    padding: EdgeInsets.only(left: 8, right: 8, bottom: 4, top: 2),
+                    child: Icon(
+                      Icons.schedule_rounded,
+                      size: 13,
+                      color: Colors.black54,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    if (MessageParser.isReplyMessage(
+      rawMsg,
+      type: message['type']?.toString(),
+    )) {
       final parsed = MessageParser.parseReplyMessage(rawMsg);
       return Align(
         alignment: Alignment.centerRight,
@@ -190,18 +260,30 @@ class MessageBubble extends StatelessWidget {
     required ParsedReplyMessage? parsedReply,
     required String rawMsg,
   }) {
-    final timeStr = MessageParser.formatTime(message['timestamp']);
-    final seenSuffix = isSentByMe && showSeenIndicator
-        ? (isSeen ? '  ◯' : '  ⬤')
-        : '';
+    final seenDot =
+        isSentByMe && showSeenIndicator ? (isSeen ? '◯' : '⬤') : '';
 
-    final bubbleColor = isSentByMe ? kSentBubbleColor : kReceivedBubbleColor;
-
-    // Group received messages show sender avatar + name header
-    final bool showGroupSender = isGroup && !isSentByMe;
-    final String senderPic =
-        message['sender_prof_pic']?.toString() ?? AppConstants.defaultAvatarUrl;
+    final String senderId = message['sender_id']?.toString() ?? '';
     final String senderName = message['sender_name']?.toString() ?? '';
+    final bool isAurexAi = highlightAurexBubble &&
+        !isSentByMe &&
+        senderId != 'chatbot' &&
+        (senderId == 'Aurex AI' ||
+            senderName == 'Aurex AI' ||
+            rawMsg.startsWith('Aurex AI\n'));
+
+    final bubbleColor = isSentByMe
+        ? kSentBubbleColor
+        : (isAurexAi ? kAurexBubbleColor : kReceivedBubbleColor);
+
+    final bool showGroupSender = !isSentByMe && (isGroup || isAurexAi);
+    final String senderPic = isAurexAi
+        ? AppConstants.aiAvatarUrl
+        : (message['sender_prof_pic']?.toString() ??
+            AppConstants.defaultAvatarUrl);
+    final String headerName = isAurexAi ? 'Aurex AI' : senderName;
+    final String displayMsg =
+        isAurexAi ? rawMsg.replaceFirst(RegExp(r'^Aurex AI\s+'), '') : rawMsg;
 
     if (parsedReply != null) {
       final quotedSender =
@@ -241,7 +323,11 @@ class MessageBubble extends StatelessWidget {
                 mainAxisSize: MainAxisSize.min,
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  if (showGroupSender) _buildGroupSenderHeader(senderPic, senderName),
+                  if (showGroupSender)
+                    Padding(
+                      padding: const EdgeInsets.only(left: 2),
+                      child: _buildGroupSenderHeader(senderPic, headerName),
+                    ),
                   _buildQuotedHeader(
                     sender: quotedSender,
                     quotedBody: parsedReply.quotedBody,
@@ -263,17 +349,16 @@ class MessageBubble extends StatelessWidget {
                       ),
                     ),
                   ),
-                  if (timeStr.isNotEmpty)
+                  if (seenDot.isNotEmpty)
                     Align(
-                      alignment:
-                          isSentByMe ? Alignment.topRight : Alignment.topLeft,
+                      alignment: Alignment.topRight,
                       child: Padding(
                         padding: const EdgeInsets.only(
                           left: 6,
                           right: 6,
-                          top: 2,
+                          top: 1,
                         ),
-                        child: _buildTimestampText('$timeStr$seenSuffix'),
+                        child: _buildTimestampText(seenDot),
                       ),
                     ),
                 ],
@@ -309,33 +394,41 @@ class MessageBubble extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              if (showGroupSender) _buildGroupSenderHeader(senderPic, senderName),
+              if (showGroupSender)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
+                  child: _buildGroupSenderHeader(senderPic, headerName),
+                ),
               Padding(
                 padding: const EdgeInsets.all(4),
-                child: ClipRRect(
-                  borderRadius: BorderRadius.circular(12),
-                  child: RepaintBoundary(
-                    child: CachedNetworkImage(
-                      filterQuality: FilterQuality.high,
-                      imageUrl: parsedImage.imageUrl,
-                      fit: BoxFit.cover,
-                      memCacheWidth: 400,
-                      fadeInDuration: Duration.zero,
-                      fadeOutDuration: Duration.zero,
-                      placeholder: (_, _) => const SizedBox(
-                        height: 120,
-                        child: Center(
-                          child: SizedBox(
-                            height: 20,
-                            width: 20,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.black,
+                child: GestureDetector(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    showFullScreenImageDialog(context, parsedImage.imageUrl);
+                  },
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(12),
+                    child: RepaintBoundary(
+                      child: CachedChatImage(
+                        filterQuality: FilterQuality.high,
+                        imageUrl: parsedImage.imageUrl,
+                        fit: BoxFit.cover,
+                        memCacheWidth: 400,
+                        placeholder: (_, _) => const SizedBox(
+                          height: 120,
+                          child: Center(
+                            child: SizedBox(
+                              height: 20,
+                              width: 20,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.black,
+                              ),
                             ),
                           ),
                         ),
+                        errorWidget: (_, _, _) => const Icon(Icons.broken_image),
                       ),
-                      errorWidget: (_, _, _) => const Icon(Icons.broken_image),
                     ),
                   ),
                 ),
@@ -349,17 +442,16 @@ class MessageBubble extends StatelessWidget {
                     style: GoogleFonts.josefinSans(color: Colors.black),
                   ),
                 ),
-              if (timeStr.isNotEmpty)
+              if (seenDot.isNotEmpty)
                 Align(
-                  alignment:
-                      isSentByMe ? Alignment.bottomRight : Alignment.bottomLeft,
+                  alignment: Alignment.bottomRight,
                   child: Padding(
                     padding: const EdgeInsets.only(
                       left: 8,
                       right: 8,
                       bottom: 4,
                     ),
-                    child: _buildTimestampText('$timeStr$seenSuffix'),
+                    child: _buildTimestampText(seenDot),
                   ),
                 ),
             ],
@@ -396,14 +488,14 @@ class MessageBubble extends StatelessWidget {
             crossAxisAlignment:
                 isSentByMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
             children: [
-              if (showGroupSender) _buildGroupSenderHeader(senderPic, senderName),
+              if (showGroupSender) _buildGroupSenderHeader(senderPic, headerName),
               Text(
-                rawMsg,
+                displayMsg,
                 style: GoogleFonts.josefinSans(color: Colors.black),
               ),
-              if (timeStr.isNotEmpty) ...[
-                const SizedBox(height: 2),
-                _buildTimestampText('$timeStr$seenSuffix'),
+              if (seenDot.isNotEmpty) ...[
+                const SizedBox(height: 1),
+                _buildTimestampText(seenDot),
               ],
             ],
           ),
@@ -412,14 +504,36 @@ class MessageBubble extends StatelessWidget {
     );
   }
 
+  Color _senderAccentColor(String senderName) {
+    if (senderName == 'Aurex AI') return const Color(0xFF14356E);
+    const palette = [
+      Color(0xFF102A5C),
+      Color(0xFF531D5E),
+      Color(0xFF6B1D2F),
+      Color(0xFF154734),
+      Color(0xFF4F2B13),
+      Color(0xFF252D70),
+    ];
+    var hash = 0;
+    for (final code in senderName.codeUnits) {
+      hash = (hash * 31 + code) & 0x7fffffff;
+    }
+    return palette[hash % palette.length];
+  }
+
   Widget _buildGroupSenderHeader(String senderPic, String senderName) {
-    return Padding(
-      padding: const EdgeInsets.only(bottom: 3),
+    final accent = _senderAccentColor(senderName);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(1.5, 2, 7, 2),
+      decoration: BoxDecoration(
+        color: Colors.black.withValues(alpha: 0.075),
+        borderRadius: BorderRadius.circular(10),
+      ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           ClipRRect(
-            borderRadius: BorderRadius.circular(10),
+            borderRadius: BorderRadius.circular(8),
             child: CachedNetworkImage(
               imageUrl: senderPic,
               height: 18,
@@ -434,9 +548,10 @@ class MessageBubble extends StatelessWidget {
               senderName,
               overflow: TextOverflow.ellipsis,
               style: GoogleFonts.exo2(
-                fontSize: 12,
-                fontWeight: FontWeight.w600,
-                color: Colors.black87,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w700,
+                letterSpacing: 0.2,
+                color: accent,
               ),
             ),
           ),
@@ -506,7 +621,7 @@ class MessageBubble extends StatelessWidget {
                   },
                   child: ClipRRect(
                     borderRadius: BorderRadius.circular(8),
-                    child: CachedNetworkImage(
+                    child: CachedChatImage(
                       imageUrl: quotedImg.imageUrl,
                       height: 54,
                       fit: BoxFit.cover,
@@ -1032,6 +1147,90 @@ class _MenuActionTile extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _TapRevealBubble extends StatefulWidget {
+  final bool isSentByMe;
+  final String timeStr;
+  final bool showSeen;
+  final bool isSeen;
+  final GestureLongPressStartCallback? onLongPressStart;
+  final Widget child;
+
+  const _TapRevealBubble({
+    required this.isSentByMe,
+    required this.timeStr,
+    required this.showSeen,
+    required this.isSeen,
+    required this.child,
+    this.onLongPressStart,
+  });
+
+  @override
+  State<_TapRevealBubble> createState() => _TapRevealBubbleState();
+}
+
+class _TapRevealBubbleState extends State<_TapRevealBubble> {
+  bool _showTime = false;
+
+  void _toggleTime() {
+    if (widget.timeStr.isEmpty) return;
+    HapticFeedback.selectionClick();
+    setState(() => _showTime = !_showTime);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppThemeColors.of(context);
+    final statusSuffix = widget.isSentByMe && widget.showSeen
+        ? (widget.isSeen ? ' • Seen' : ' • Sent')
+        : '';
+
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        GestureDetector(
+          onTap: _toggleTime,
+          onLongPressStart: widget.onLongPressStart,
+          child: widget.child,
+        ),
+        AnimatedSize(
+          duration: const Duration(milliseconds: 200),
+          curve: Curves.easeOutCubic,
+          alignment: widget.isSentByMe
+              ? Alignment.centerRight
+              : Alignment.centerLeft,
+          child: (_showTime && widget.timeStr.isNotEmpty)
+              ? AnimatedOpacity(
+                  duration: const Duration(milliseconds: 180),
+                  opacity: _showTime ? 1.0 : 0.0,
+                  child: Padding(
+                    padding: EdgeInsets.only(
+                      left: widget.isSentByMe ? 48 : 16,
+                      right: widget.isSentByMe ? 16 : 48,
+                      bottom: 8,
+                    ),
+                    child: Align(
+                      alignment: widget.isSentByMe
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      child: Text(
+                        '${widget.timeStr}$statusSuffix',
+                        style: GoogleFonts.spaceGrotesk(
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w500,
+                          color: c.textSecondary,
+                        ),
+                      ),
+                    ),
+                  ),
+                )
+              : const SizedBox.shrink(),
+        ),
+      ],
     );
   }
 }

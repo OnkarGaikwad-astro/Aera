@@ -1,6 +1,7 @@
 import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
+import 'package:aera/core/services/share_intent_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
 import 'package:aera/core/utils/message_parser.dart';
@@ -13,10 +14,12 @@ import 'package:aera/screens/home/widgets/contact_tile.dart';
 import 'package:aera/screens/home/widgets/home_drawer.dart';
 import 'package:aera/screens/settings/about_developer_page.dart';
 import 'package:aera/screens/settings/settings_page.dart';
+import 'package:aera/widgets/local_image_preview.dart';
 import 'package:aera/widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:lottie/lottie.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -32,6 +35,7 @@ class MyHomePage extends StatefulWidget {
 class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   RealtimeChannel? _presenceChannel;
   RealtimeChannel? _contactChannel;
+  RealtimeChannel? _typingChannel;
   final TextEditingController _searchController = TextEditingController();
   bool _showSearch = false;
   String _searchQuery = '';
@@ -56,6 +60,10 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
     }
 
     _initializeHome();
+    ShareIntentService.instance.sharedImages.addListener(_onSharedImages);
+    if (ShareIntentService.instance.sharedImages.value.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) => _onSharedImages());
+    }
   }
 
   Future<void> _initializeHome() async {
@@ -164,6 +172,33 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
             },
           )
           .subscribe();
+
+      _typingChannel?.unsubscribe();
+      _typingChannel = Supabase.instance.client
+          .channel('home_typing_status')
+          .onPostgresChanges(
+            event: PostgresChangeEvent.all,
+            schema: 'public',
+            table: 'typing_status',
+            filter: PostgresChangeFilter(
+              type: PostgresChangeFilterType.inFilter,
+              column: 'chat_id',
+              value: chatIds,
+            ),
+            callback: (payload) {
+              final data = payload.newRecord;
+              final chatId = data['chat_id']?.toString() ?? '';
+              final uid = data['user_id']?.toString() ?? '';
+              if (chatId.isEmpty || uid == AuthService.instance.currentEmail) {
+                return;
+              }
+              AppState.instance.setChatTyping(
+                chatId,
+                data['is_typing'] == true ? uid : null,
+              );
+            },
+          )
+          .subscribe();
     }
   }
 
@@ -214,12 +249,262 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    ShareIntentService.instance.sharedImages.removeListener(_onSharedImages);
     WidgetsBinding.instance.removeObserver(this);
     _presenceChannel?.unsubscribe();
     _contactChannel?.unsubscribe();
+    _typingChannel?.unsubscribe();
     _searchController.dispose();
     chatApi.setOffline();
     super.dispose();
+  }
+
+  void _onSharedImages() {
+    if (!mounted) return;
+    final files = ShareIntentService.instance.consumeSharedImages();
+    if (files.isEmpty) return;
+    _showShareTargetSheet(files);
+  }
+
+  void _showShareTargetSheet(List<XFile> files) {
+    final c = AppThemeColors.of(context);
+    final rawList = AppState.instance.contacts.value['contacts'] as List? ?? [];
+    final targets = rawList
+        .whereType<Map>()
+        .map((e) => Map<String, dynamic>.from(e))
+        .toList();
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) {
+        final maxHeight = MediaQuery.of(sheetCtx).size.height * 0.72;
+        return SafeArea(
+          child: ConstrainedBox(
+            constraints: BoxConstraints(maxHeight: maxHeight),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                const SizedBox(height: 10),
+                Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: c.border,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
+                  child: Row(
+                    children: [
+                      Text(
+                        'Send to...',
+                        style: GoogleFonts.josefinSans(
+                          fontSize: 19,
+                          fontWeight: FontWeight.w700,
+                          color: c.textPrimary,
+                        ),
+                      ),
+                      const Spacer(),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 4,
+                        ),
+                        decoration: BoxDecoration(
+                          color: c.isDark
+                              ? kPendingBubbleColor.withValues(alpha: 0.2)
+                              : kPrimaryVariant.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(12),
+                        ),
+                        child: Text(
+                          '${files.length} ${files.length == 1 ? 'photo' : 'photos'}',
+                          style: GoogleFonts.josefinSans(
+                            fontSize: 12,
+                            fontWeight: FontWeight.w600,
+                            color: c.isDark
+                                ? kPendingBubbleColor
+                                : kPrimaryVariant,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                SizedBox(
+                  height: 60,
+                  child: ListView.separated(
+                    scrollDirection: Axis.horizontal,
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    itemCount: files.length,
+                    separatorBuilder: (_, __) => const SizedBox(width: 8),
+                    itemBuilder: (_, idx) => ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: LocalImagePreview(
+                        path: files[idx].path,
+                        width: 56,
+                        height: 56,
+                        fit: BoxFit.cover,
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Divider(height: 1, color: c.border),
+                if (targets.isEmpty)
+                  Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 36),
+                    child: Text(
+                      'No chats available yet',
+                      style: GoogleFonts.josefinSans(
+                        fontSize: 14,
+                        color: c.textSecondary,
+                      ),
+                    ),
+                  )
+                else
+                  Flexible(
+                    child: ListView.separated(
+                      shrinkWrap: true,
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      itemCount: targets.length + 1,
+                      separatorBuilder: (_, __) => Divider(
+                        height: 1,
+                        indent: 74,
+                        endIndent: 20,
+                        color: c.border.withValues(alpha: 0.45),
+                      ),
+                      itemBuilder: (_, index) {
+                        if (index == 0) {
+                          return ListTile(
+                            contentPadding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 4,
+                            ),
+                            leading: Container(
+                              width: 42,
+                              height: 42,
+                              decoration: BoxDecoration(
+                                color: c.isDark
+                                    ? kPendingBubbleColor.withValues(alpha: 0.16)
+                                    : kPrimaryVariant.withValues(alpha: 0.1),
+                                borderRadius: BorderRadius.circular(12),
+                              ),
+                              padding: const EdgeInsets.all(8),
+                              child: Image.asset(
+                                'assets/images/ai.png',
+                                color: c.isDark
+                                    ? kPendingBubbleColor
+                                    : kPrimaryVariant,
+                              ),
+                            ),
+                            title: Text(
+                              'Aurex AI',
+                              style: GoogleFonts.josefinSans(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: c.textPrimary,
+                              ),
+                            ),
+                            subtitle: Text(
+                              'Ask Aurex about this photo',
+                              style: GoogleFonts.josefinSans(
+                                fontSize: 12,
+                                color: c.textSecondary,
+                              ),
+                            ),
+                            trailing: Icon(
+                              Icons.arrow_forward_ios_rounded,
+                              size: 15,
+                              color: c.textSecondary,
+                            ),
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              Navigator.pop(sheetCtx);
+                              Navigator.push(
+                                context,
+                                MaterialPageRoute(
+                                  builder: (_) =>
+                                      ChatbotPage(initialImages: files),
+                                ),
+                              );
+                            },
+                          );
+                        }
+                        final contact = targets[index - 1];
+                        final isGroup = contact['group'] == true;
+                        final name = contact['name']?.toString() ?? 'Unknown';
+                        final photo = contact['image']?.toString() ??
+                            contact['photoUrl']?.toString() ??
+                            contact['avatar']?.toString() ??
+                            '';
+                        return ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 20,
+                            vertical: 4,
+                          ),
+                          leading: UserAvatar(
+                            imageUrl: photo,
+                            size: 42,
+                            borderRadius: 12,
+                          ),
+                          title: Text(
+                            name,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.josefinSans(
+                              fontSize: 15,
+                              fontWeight: FontWeight.w600,
+                              color: c.textPrimary,
+                            ),
+                          ),
+                          subtitle: isGroup
+                              ? Text(
+                                  'Group',
+                                  style: GoogleFonts.josefinSans(
+                                    fontSize: 12,
+                                    color: c.textSecondary,
+                                  ),
+                                )
+                              : null,
+                          trailing: Icon(
+                            Icons.arrow_forward_ios_rounded,
+                            size: 15,
+                            color: c.textSecondary,
+                          ),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            Navigator.pop(sheetCtx);
+                            Navigator.push(
+                              context,
+                              MaterialPageRoute(
+                                builder: (_) => isGroup
+                                    ? GroupChatPage(
+                                        chatId: contact['chat_id'].toString(),
+                                        initialImages: files,
+                                      )
+                                    : ChatPage(
+                                        contactId: contact['id'].toString(),
+                                        initialImages: files,
+                                      ),
+                              ),
+                            );
+                          },
+                        );
+                      },
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        );
+      },
+    );
   }
 
   void _showAboutAeraSheet() {
@@ -591,9 +876,12 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                     : ValueListenableBuilder<Map<String, bool>>(
                         valueListenable: AppState.instance.onlineUsers,
                         builder: (_, onlineMap, _) {
-                          return ValueListenableBuilder<Set<String>>(
-                            valueListenable: AppState.instance.pinnedChatIds,
-                            builder: (_, pinnedIds, _) {
+                          return ValueListenableBuilder<Map<String, String>>(
+                            valueListenable: AppState.instance.typingChats,
+                            builder: (_, typingMap, _) {
+                              return ValueListenableBuilder<Set<String>>(
+                                valueListenable: AppState.instance.pinnedChatIds,
+                                builder: (_, pinnedIds, _) {
                               final c = AppThemeColors.of(context);
                               final items = list
                                   .whereType<Map>()
@@ -854,13 +1142,39 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                                             itemCount: items.length,
                                             itemBuilder: (_, index) {
                                               final contact = items[index];
+                                              final chatId =
+                                                  contact['chat_id']
+                                                          ?.toString() ??
+                                                      '';
                                               final isOnline = onlineMap[
                                                       contact['id']
                                                           ?.toString()] ??
                                                   false;
+                                              final typingUid =
+                                                  typingMap[chatId];
+                                              final isTyping =
+                                                  typingUid != null;
+                                              String? typingLabel;
+                                              String? typingAvatarSource;
+                                              if (contact['group'] == true) {
+                                                if (typingUid == 'Aurex' ||
+                                                    typingUid == 'chatbot') {
+                                                  typingLabel =
+                                                      'Aurex is typing';
+                                                  typingAvatarSource =
+                                                      'asset:assets/images/ai.png';
+                                                } else if (typingUid != null) {
+                                                  typingLabel =
+                                                      '${typingUid.split('@').first} is typing';
+                                                }
+                                              }
                                               return ContactTile(
                                                 contact: contact,
                                                 isOnline: isOnline,
+                                                isTyping: isTyping,
+                                                typingLabel: typingLabel,
+                                                typingAvatarSource:
+                                                    typingAvatarSource,
                                                 onClearChat: () =>
                                                     _clearContactChat(contact),
                                                 onDelete: () =>
@@ -891,6 +1205,8 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                                   ),
                                 ],
                               );
+                            },
+                          );
                             },
                           );
                         },

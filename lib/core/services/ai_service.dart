@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:http/http.dart' as http;
+import 'package:image_picker/image_picker.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AiService {
@@ -16,6 +17,7 @@ class AiService {
     required String prompt,
     String? chatId,
     bool useContextSearch = false,
+    List<String> imagePaths = const [],
   }) async {
     if (AppState.instance.apiKeys.value.isEmpty) {
       await chatApi.fetchApiKeys();
@@ -43,6 +45,34 @@ class AiService {
       } catch (_) {}
     }
 
+    final List<Map<String, dynamic>> parts = [];
+    for (final path in imagePaths) {
+      try {
+        final bytes = await XFile(path).readAsBytes();
+        if (bytes.isEmpty) continue;
+        final lower = path.toLowerCase();
+        final mimeType = lower.endsWith('.png')
+            ? 'image/png'
+            : lower.endsWith('.webp')
+                ? 'image/webp'
+                : lower.endsWith('.gif')
+                    ? 'image/gif'
+                    : 'image/jpeg';
+        parts.add({
+          'inline_data': {
+            'mime_type': mimeType,
+            'data': base64Encode(bytes),
+          },
+        });
+      } catch (_) {}
+    }
+
+    final effectivePrompt = cleanPrompt.isEmpty && parts.isNotEmpty
+        ? 'Analyze or describe the attached image(s) and help the user.'
+        : cleanPrompt;
+
+    parts.add({'text': '$effectivePrompt$contextSnippet$_systemDirective'});
+
     final keys = AppState.instance.apiKeys.value;
     if (keys.isEmpty) {
       return 'Aurex AI is currently unavailable (no API keys configured).';
@@ -60,9 +90,7 @@ class AiService {
             'contents': [
               {
                 'role': 'user',
-                'parts': [
-                  {'text': '$cleanPrompt$contextSnippet$_systemDirective'},
-                ],
+                'parts': parts,
               },
             ],
           }),

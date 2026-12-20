@@ -25,6 +25,7 @@ const Color kInputBorder = Color(0xFF1E2A45);
 const Color kChatCardColor = Color.fromARGB(133, 16, 37, 79);
 const Color kSentBubbleColor = Color.fromARGB(255, 130, 158, 190);
 const Color kReceivedBubbleColor = Color.fromARGB(255, 109, 168, 174);
+const Color kAurexBubbleColor = Color(0xFFCDBBA7);
 const Color kPendingBubbleColor = Color(0xFF5BB9A8);
 
 class AppThemeColors {

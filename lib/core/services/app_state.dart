@@ -1,4 +1,9 @@
+import 'dart:async';
+
 import 'package:aera/core/constants/app_constants.dart';
+import 'package:aera/core/services/avatar_cache_service.dart';
+import 'package:aera/core/services/chat_image_cache_service.dart';
+import 'package:aera/core/utils/message_parser.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 
@@ -22,6 +27,9 @@ class AppState {
 
   final ValueNotifier<Map<String, bool>> onlineUsers =
       ValueNotifier<Map<String, bool>>({});
+  final ValueNotifier<Map<String, String>> typingChats =
+      ValueNotifier<Map<String, String>>({});
+  final Map<String, Timer> _typingExpiryTimers = {};
 
   final ValueNotifier<bool> isDark = ValueNotifier<bool>(true);
   final ValueNotifier<bool> soundEnabled = ValueNotifier<bool>(true);
@@ -73,6 +81,8 @@ class AppState {
     if (rawContacts is Map) {
       contacts.value = Map<String, dynamic>.from(rawContacts);
     }
+    AvatarCacheService.instance.loadFromCache();
+    ChatImageCacheService.instance.loadFromCache();
 
     final msgBox = Hive.box(AppConstants.hiveBoxMessages);
     if (msgBox.isNotEmpty) {
@@ -186,9 +196,29 @@ class AppState {
     Hive.box(AppConstants.hiveBoxTheme).put('mutedChats', next.toList());
   }
 
+  void setChatTyping(String chatId, String? userId) {
+    if (chatId.isEmpty) return;
+    _typingExpiryTimers[chatId]?.cancel();
+    final next = Map<String, String>.from(typingChats.value);
+    if (userId != null && userId.isNotEmpty) {
+      next[chatId] = userId;
+      _typingExpiryTimers[chatId] = Timer(const Duration(seconds: 4), () {
+        final expired = Map<String, String>.from(typingChats.value);
+        expired.remove(chatId);
+        typingChats.value = expired;
+        _typingExpiryTimers.remove(chatId);
+      });
+    } else {
+      next.remove(chatId);
+      _typingExpiryTimers.remove(chatId);
+    }
+    typingChats.value = next;
+  }
+
   void updateContacts(Map<String, dynamic> data) {
     contacts.value = data;
     Hive.box(AppConstants.hiveBoxCache).put('all_contacts', data);
+    unawaited(AvatarCacheService.instance.cacheContactsAvatars(data));
   }
 
   /// Merges server-fetched chats with local state without wiping newer local
@@ -218,6 +248,7 @@ class AppState {
     }
 
     allChats.value = {'chats': currentChats};
+    unawaited(ChatImageCacheService.instance.cacheAllChatsImages(currentChats));
   }
 
   /// Merges fetched messages for a single chat into local cache without
@@ -233,6 +264,7 @@ class AppState {
     currentChats[chatId] = merged;
     allChats.value = {'chats': currentChats};
     Hive.box(AppConstants.hiveBoxMessages).put(chatId, merged);
+    unawaited(ChatImageCacheService.instance.cacheChatImages(merged));
   }
 
   Map<String, dynamic> _mergeChatMessages(
@@ -308,6 +340,30 @@ class AppState {
     };
   }
 
+  /// Updates the `msg` field of a pending `temp` message so that an incoming
+  /// Realtime INSERT matches and replaces it in-place before the API call returns.
+  void updateTempMessageMsg(String chatId, String localId, String msg) {
+    final currentChats = Map<String, dynamic>.from(
+      (allChats.value['chats'] as Map?) ?? {},
+    );
+    final existing = currentChats[chatId];
+    if (existing is! Map) return;
+    final messages = (existing['messages'] as List?)
+            ?.whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .toList() ??
+        <Map<String, dynamic>>[];
+    final idx = messages.indexWhere((m) => m['local_id'] == localId);
+    if (idx == -1) return;
+    messages[idx]['msg'] = msg;
+    currentChats[chatId] = {
+      ...Map<String, dynamic>.from(existing),
+      'messages': messages,
+    };
+    allChats.value = {'chats': currentChats};
+    unawaited(ChatImageCacheService.instance.cacheAllChatsImages(currentChats));
+  }
+
   /// Appends a single new message (optimistic or realtime INSERT) to [chatId]
   /// without overwriting existing messages.
   void appendMessage(
@@ -335,6 +391,9 @@ class AppState {
       );
       if (dupIndex != -1) {
         messages[dupIndex] = message;
+        if (replaceLocalId != null && replaceLocalId.isNotEmpty) {
+          messages.removeWhere((m) => m['local_id'] == replaceLocalId);
+        }
       } else {
         int tempIndex = -1;
         if (replaceLocalId != null && replaceLocalId.isNotEmpty) {
@@ -368,6 +427,7 @@ class AppState {
     currentChats[chatId] = updatedChat;
     allChats.value = {'chats': currentChats};
     Hive.box(AppConstants.hiveBoxMessages).put(chatId, updatedChat);
+    unawaited(ChatImageCacheService.instance.cacheMessageImage(message));
   }
 
   /// Updates an existing message in-place (e.g. read receipt `msg_seen`).
@@ -399,6 +459,7 @@ class AppState {
     currentChats[chatId] = updatedChat;
     allChats.value = {'chats': currentChats};
     Hive.box(AppConstants.hiveBoxMessages).put(chatId, updatedChat);
+    unawaited(ChatImageCacheService.instance.cacheMessageImage(message));
   }
 
   /// Removes a single message by [convoId] from [chatId] locally and in Hive.
@@ -472,7 +533,56 @@ class AppState {
     clearChatLocally(chatIdOrId);
   }
 
+  void setUserPresenceLocally(String userId, bool isOnline) {
+    if (userId.isEmpty) return;
+    if (onlineUsers.value[userId] == isOnline) return;
+    final next = Map<String, bool>.from(onlineUsers.value);
+    next[userId] = isOnline;
+    onlineUsers.value = next;
+  }
+
+  void mergeOnlineUsers(Map<String, bool> updates) {
+    if (updates.isEmpty) return;
+    final next = Map<String, bool>.from(onlineUsers.value)..addAll(updates);
+    onlineUsers.value = next;
+  }
+
+  void markMessageSeenLocally(
+    String chatId,
+    dynamic convoId,
+    String userEmail,
+  ) {
+    if (convoId == null || userEmail.isEmpty) return;
+    final currentChats = Map<String, dynamic>.from(
+      (allChats.value['chats'] as Map?) ?? {},
+    );
+    final chat = currentChats[chatId];
+    if (chat is! Map || chat['messages'] is! List) return;
+
+    final msgs = (chat['messages'] as List)
+        .whereType<Map>()
+        .map((m) => Map<String, dynamic>.from(m))
+        .toList();
+    final idx = msgs.indexWhere((m) => m['conversation_id'] == convoId);
+    if (idx == -1) return;
+
+    final seenMap = MessageParser.decodeSeenMap(msgs[idx]['msg_seen']);
+    if (seenMap[userEmail] == true) return;
+    seenMap[userEmail] = true;
+    msgs[idx]['msg_seen'] = seenMap;
+
+    final updatedChat = {
+      'chat_id': chatId,
+      'message_count': msgs.length,
+      'messages': msgs,
+    };
+    currentChats[chatId] = updatedChat;
+    allChats.value = {'chats': currentChats};
+    Hive.box(AppConstants.hiveBoxMessages).put(chatId, updatedChat);
+  }
+
   void markChatSeenLocally(String chatId, String userEmail) {
+    bool changed = false;
     final currentChats = Map<String, dynamic>.from(
       (allChats.value['chats'] as Map?) ?? {},
     );
@@ -482,24 +592,51 @@ class AppState {
           .whereType<Map>()
           .map((m) => Map<String, dynamic>.from(m))
           .toList();
-      if (msgs.isNotEmpty) {
-        final last = msgs.last;
-        final rawSeen = last['msg_seen'];
-        if (rawSeen is Map) {
-          final seenCopy = Map<String, dynamic>.from(rawSeen);
-          if (seenCopy[userEmail] == false) {
-            seenCopy[userEmail] = true;
-            last['msg_seen'] = seenCopy;
-            final updatedChat = {
-              'chat_id': chatId,
-              'message_count': msgs.length,
-              'messages': msgs,
+      for (final msg in msgs) {
+        final seenMap = MessageParser.decodeSeenMap(msg['msg_seen']);
+        if (seenMap[userEmail] == false) {
+          seenMap[userEmail] = true;
+          msg['msg_seen'] = seenMap;
+          changed = true;
+        }
+      }
+      if (changed) {
+        final updatedChat = {
+          'chat_id': chatId,
+          'message_count': msgs.length,
+          'messages': msgs,
+        };
+        currentChats[chatId] = updatedChat;
+        allChats.value = {'chats': currentChats};
+        Hive.box(AppConstants.hiveBoxMessages).put(chatId, updatedChat);
+      }
+    }
+
+    // Also mark contact tile's last-message seen locally so Home updates in 0ms
+    final rawContacts = contacts.value['contacts'];
+    if (rawContacts is List) {
+      bool contactChanged = false;
+      final updatedContacts = rawContacts.map((item) {
+        if (item is Map && item['chat_id']?.toString() == chatId) {
+          final seenMap = MessageParser.decodeSeenMap(item['msg_seen']);
+          if (seenMap[userEmail] == false) {
+            seenMap[userEmail] = true;
+            contactChanged = true;
+            return {
+              ...Map<String, dynamic>.from(item),
+              'msg_seen': seenMap,
             };
-            currentChats[chatId] = updatedChat;
-            allChats.value = {'chats': currentChats};
-            Hive.box(AppConstants.hiveBoxMessages).put(chatId, updatedChat);
           }
         }
+        return item;
+      }).toList();
+      if (contactChanged) {
+        final nextContacts = {
+          ...contacts.value,
+          'contacts': updatedContacts,
+        };
+        contacts.value = nextContacts;
+        Hive.box(AppConstants.hiveBoxCache).put('all_contacts', nextContacts);
       }
     }
   }

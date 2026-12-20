@@ -3,6 +3,8 @@ import 'package:aera/core/constants/app_constants.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/utils/message_parser.dart';
+import 'package:aera/widgets/chat/typing_indicator.dart';
+import 'package:aera/widgets/online_buddy_badge.dart';
 import 'package:aera/widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -11,6 +13,9 @@ import 'package:google_fonts/google_fonts.dart';
 class ContactTile extends StatelessWidget {
   final Map<String, dynamic> contact;
   final bool isOnline;
+  final bool isTyping;
+  final String? typingLabel;
+  final String? typingAvatarSource;
   final VoidCallback onTap;
   final VoidCallback onClearChat;
   final VoidCallback onDelete;
@@ -19,6 +24,9 @@ class ContactTile extends StatelessWidget {
     super.key,
     required this.contact,
     required this.isOnline,
+    this.isTyping = false,
+    this.typingLabel,
+    this.typingAvatarSource,
     required this.onTap,
     required this.onClearChat,
     required this.onDelete,
@@ -73,7 +81,9 @@ class ContactTile extends StatelessWidget {
     return unread;
   }
 
-  String _lastMessagePreview(Map<String, dynamic> allChats) {
+  ({String text, bool isImage, String? imageUrl}) _lastMessagePreview(
+    Map<String, dynamic> allChats,
+  ) {
     final chatsMap = allChats['chats'];
     if (chatsMap is Map) {
       final chatObj = chatsMap[contact['chat_id']];
@@ -81,15 +91,66 @@ class ContactTile extends StatelessWidget {
         final count = (chatObj['message_count'] as num?)?.toInt() ?? 0;
         final messages = chatObj['messages'];
         if (count > 0 && messages is List && messages.isNotEmpty) {
-          final raw = messages.last['msg']?.toString() ?? '';
-          return MessageParser.formatLastMessagePreview(raw);
+          final last = messages.last;
+          final raw = last['msg']?.toString() ?? '';
+          final type = last['type']?.toString();
+          final img = type != 'reply'
+              ? MessageParser.parseImageMessage(raw, type: type)
+              : null;
+          if (img != null) {
+            return (
+              text: img.caption.isNotEmpty ? img.caption : 'Photo',
+              isImage: true,
+              imageUrl: img.imageUrl,
+            );
+          }
+          final formatted = MessageParser.formatLastMessagePreview(
+            raw,
+            type: type,
+          );
+          if (formatted.startsWith('📷 ')) {
+            return (
+              text: formatted.substring(2).trim().isNotEmpty
+                  ? formatted.substring(2).trim()
+                  : 'Photo',
+              isImage: true,
+              imageUrl: null,
+            );
+          }
+          return (
+            text: formatted,
+            isImage: formatted == 'Photo' || formatted == ' ◯ Image',
+            imageUrl: null,
+          );
         }
       }
     }
     final fallback = contact['last_msg']?.toString() ?? '';
-    return fallback.isNotEmpty
-        ? MessageParser.formatLastMessagePreview(fallback)
-        : 'Send first message';
+    if (fallback.isEmpty) {
+      return (text: 'Send first message', isImage: false, imageUrl: null);
+    }
+    final img = MessageParser.parseImageMessage(fallback);
+    if (img != null) {
+      return (
+        text: img.caption.isNotEmpty ? img.caption : 'Photo',
+        isImage: true,
+        imageUrl: img.imageUrl,
+      );
+    }
+    final formatted = MessageParser.formatLastMessagePreview(fallback);
+    if (formatted.startsWith('📷 ')) {
+      final cleaned = formatted.substring(2).trim();
+      return (
+        text: cleaned.isNotEmpty ? cleaned : 'Photo',
+        isImage: true,
+        imageUrl: null,
+      );
+    }
+    return (
+      text: formatted,
+      isImage: formatted == 'Photo' || formatted == ' ◯ Image',
+      imageUrl: null,
+    );
   }
 
   String _lastMessageTime(Map<String, dynamic> allChats) {
@@ -443,21 +504,18 @@ class ContactTile extends StatelessWidget {
                                 )
                               else if (isOnline && contactId != userEmail)
                                 Positioned(
-                                  right: -1,
-                                  bottom: -1,
-                                  child: Container(
-                                    width: 12,
-                                    height: 12,
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF4ADE80),
-                                      shape: BoxShape.circle,
-                                      border: Border.all(
-                                        color: c.isDark
-                                            ? kSurface
-                                            : Colors.white,
-                                        width: 2,
-                                      ),
-                                    ),
+                                  right: -5,
+                                  bottom: -3,
+                                  child: OnlineBuddyBadge(
+                                    borderColor: c.isDark
+                                        ? kSurface
+                                        : Colors.white,
+                                    visorColor: c.isDark
+                                        ? kBackground
+                                        : Colors.white,
+                                    eyeColor: c.isDark
+                                        ? const Color(0xFF86EFAC)
+                                        : const Color(0xFF15803D),
                                   ),
                                 ),
                             ],
@@ -526,51 +584,182 @@ class ContactTile extends StatelessWidget {
                               Row(
                                 children: [
                                   Expanded(
-                                    child: Text(
-                                      preview,
-                                      overflow: TextOverflow.ellipsis,
-                                      maxLines: 1,
-                                      style: GoogleFonts.exo2(
-                                        fontSize: 12.5,
-                                        color: msgSeen
-                                            ? c.textSecondary
-                                            : (c.isDark
-                                                ? kTextPrimary
-                                                : kPrimaryVariant),
-                                        fontWeight: msgSeen
-                                            ? FontWeight.w400
-                                            : FontWeight.w500,
-                                      ),
-                                    ),
+                                    child: isTyping
+                                        ? (isGroup
+                                            ? Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  if (typingAvatarSource !=
+                                                          null &&
+                                                      typingAvatarSource!
+                                                          .isNotEmpty) ...[
+                                                    Container(
+                                                      width: 16,
+                                                      height: 16,
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                        1,
+                                                      ),
+                                                      decoration: BoxDecoration(
+                                                        shape: BoxShape.circle,
+                                                        border: Border.all(
+                                                          color: c.isDark
+                                                              ? const Color(
+                                                                      0xFF4ADE80)
+                                                                  .withValues(
+                                                                      alpha:
+                                                                          0.75)
+                                                              : const Color(
+                                                                      0xFF16A34A)
+                                                                  .withValues(
+                                                                      alpha:
+                                                                          0.75),
+                                                          width: 1,
+                                                        ),
+                                                      ),
+                                                      child: typingAvatarSource!
+                                                              .startsWith(
+                                                                  'asset:')
+                                                          ? ClipOval(
+                                                              child: Container(
+                                                                color: Colors
+                                                                    .white,
+                                                                padding:
+                                                                    const EdgeInsets
+                                                                        .all(
+                                                                  1.2,
+                                                                ),
+                                                                child:
+                                                                    Image.asset(
+                                                                  typingAvatarSource!
+                                                                      .substring(
+                                                                    6,
+                                                                  ),
+                                                                  fit: BoxFit
+                                                                      .contain,
+                                                                ),
+                                                              ),
+                                                            )
+                                                          : UserAvatar(
+                                                              imageUrl:
+                                                                  typingAvatarSource!,
+                                                              size: 14,
+                                                              borderRadius: 7,
+                                                            ),
+                                                    ),
+                                                    const SizedBox(width: 5),
+                                                  ],
+                                                  Flexible(
+                                                    child: AppBarTypingText(
+                                                      text: typingLabel ??
+                                                          'typing',
+                                                      fontSize: 12.5,
+                                                      color: c.isDark
+                                                          ? const Color(
+                                                              0xFF4ADE80)
+                                                          : const Color(
+                                                              0xFF16A34A),
+                                                    ),
+                                                  ),
+                                                ],
+                                              )
+                                            : AppBarTypingText(
+                                                text: typingLabel ?? 'typing',
+                                                fontSize: 12.5,
+                                                color: c.isDark
+                                                    ? const Color(0xFF4ADE80)
+                                                    : const Color(0xFF16A34A),
+                                              ))
+                                        : preview.isImage
+                                            ? Row(
+                                                mainAxisSize: MainAxisSize.min,
+                                                children: [
+                                                  Transform.rotate(
+                                                    angle: -0.1,
+                                                    child: CustomPaint(
+                                                      size: const Size(15, 15),
+                                                      painter:
+                                                          _MiniPhotoFramePainter(
+                                                        color: msgSeen
+                                                            ? c.textSecondary
+                                                            : (c.isDark
+                                                                ? kPendingBubbleColor
+                                                                : kPrimaryVariant),
+                                                      ),
+                                                    ),
+                                                  ),
+                                                  const SizedBox(width: 6),
+                                                  Flexible(
+                                                    child: Text(
+                                                      preview.text == 'Photo'
+                                                          ? 'Image'
+                                                          : preview.text,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      maxLines: 1,
+                                                      style: GoogleFonts.exo2(
+                                                        fontSize: 12.5,
+                                                        color: msgSeen
+                                                            ? c.textSecondary
+                                                            : (c.isDark
+                                                                ? kTextPrimary
+                                                                : kPrimaryVariant),
+                                                        fontWeight: msgSeen
+                                                            ? FontWeight.w400
+                                                            : FontWeight.w500,
+                                                      ),
+                                                    ),
+                                                  ),
+                                                ],
+                                              )
+                                            : Text(
+                                                preview.text,
+                                                overflow: TextOverflow.ellipsis,
+                                                maxLines: 1,
+                                                style: GoogleFonts.exo2(
+                                                  fontSize: 12.5,
+                                                  color: msgSeen
+                                                      ? c.textSecondary
+                                                      : (c.isDark
+                                                          ? kTextPrimary
+                                                          : kPrimaryVariant),
+                                                  fontWeight: msgSeen
+                                                      ? FontWeight.w400
+                                                      : FontWeight.w500,
+                                                ),
+                                              ),
                                   ),
                                   if (!msgSeen) ...[
                                     const SizedBox(width: 8),
-                                    Container(
-                                      constraints: const BoxConstraints(
-                                        minWidth: 20,
-                                        minHeight: 20,
-                                      ),
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 6,
-                                        vertical: 2,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: c.isDark
-                                            ? kPendingBubbleColor
-                                            : kPrimaryVariant,
-                                        borderRadius: BorderRadius.circular(10),
-                                      ),
-                                      alignment: Alignment.center,
-                                      child: Text(
-                                        unreadBadgeCount > 99
-                                            ? '99+'
-                                            : '$unreadBadgeCount',
-                                        style: GoogleFonts.spaceGrotesk(
-                                          fontSize: 10.5,
-                                          fontWeight: FontWeight.w700,
+                                    AnimatedScale(
+                                      duration: const Duration(milliseconds: 180),
+                                      scale: 1.0,
+                                      child: Container(
+                                        constraints: const BoxConstraints(
+                                          minWidth: 21,
+                                          minHeight: 21,
+                                        ),
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
                                           color: c.isDark
-                                              ? kBackground
-                                              : Colors.white,
+                                              ? const Color(0xFF3B94B5)
+                                              : kPrimaryVariant,
+                                          borderRadius:
+                                              BorderRadius.circular(11),
+                                        ),
+                                        alignment: Alignment.center,
+                                        child: Text(
+                                          unreadBadgeCount > 99
+                                              ? '99+'
+                                              : '$unreadBadgeCount',
+                                          style: GoogleFonts.spaceGrotesk(
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w700,
+                                            color: Colors.white,
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -644,5 +833,56 @@ class _ContactMenuTile extends StatelessWidget {
         ),
       ),
     );
+  }
+}
+
+class _MiniPhotoFramePainter extends CustomPainter {
+  final Color color;
+
+  const _MiniPhotoFramePainter({required this.color});
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    final frame = RRect.fromRectAndRadius(
+      Rect.fromLTWH(0.8, 0.8, w - 1.6, h - 1.6),
+      const Radius.circular(3.2),
+    );
+
+    canvas.drawRRect(
+      frame,
+      Paint()..color = color.withValues(alpha: 0.14),
+    );
+    canvas.drawRRect(
+      frame,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.25,
+    );
+
+    // Sun dot
+    canvas.drawCircle(
+      Offset(w * 0.34, h * 0.36),
+      1.3,
+      Paint()..color = color,
+    );
+
+    // Mountain silhouette
+    final hill = Path()
+      ..moveTo(w * 0.2, h * 0.8)
+      ..lineTo(w * 0.48, h * 0.5)
+      ..lineTo(w * 0.64, h * 0.66)
+      ..lineTo(w * 0.76, h * 0.54)
+      ..lineTo(w * 0.86, h * 0.8)
+      ..close();
+    canvas.drawPath(hill, Paint()..color = color.withValues(alpha: 0.85));
+  }
+
+  @override
+  bool shouldRepaint(covariant _MiniPhotoFramePainter oldDelegate) {
+    return oldDelegate.color != color;
   }
 }
