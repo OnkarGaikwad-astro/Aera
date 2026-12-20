@@ -538,6 +538,20 @@ class SupabaseChatApi {
         .eq('chat_id', chatId);
 
     if (inserted != null) {
+      if (sender != receiver &&
+          receiver != 'Aurex AI' &&
+          receiver != 'chatbot' &&
+          sender != 'Aurex AI') {
+        unawaited(
+          _sendDirectNotification(
+            chatId: chatId,
+            senderId: sender,
+            receiverId: receiver,
+            senderName: name,
+            previewMsg: lastMsgPreview,
+          ),
+        );
+      }
       final mapped = mapMessageRow(inserted);
       AppState.instance.appendMessage(
         chatId,
@@ -653,6 +667,36 @@ class SupabaseChatApi {
     return null;
   }
 
+  Future<void> _sendDirectNotification({
+    required String chatId,
+    required String senderId,
+    required String receiverId,
+    required String senderName,
+    required String previewMsg,
+  }) async {
+    try {
+      final row = await _db
+          .from('users')
+          .select('fcm_token')
+          .eq('user_id', receiverId)
+          .maybeSingle();
+      final token = row?['fcm_token']?.toString() ?? '';
+      if (token.isEmpty) return;
+
+      await http.post(
+        Uri.parse(notificationServerUrl),
+        headers: {'Content-Type': 'application/json'},
+        body: jsonEncode({
+          'token': token,
+          'title': senderName,
+          'body': previewMsg,
+          'send_id': senderId,
+          'chat_id': chatId,
+        }),
+      );
+    } catch (_) {}
+  }
+
   Future<void> _sendGroupNotification(
     String chatId,
     String senderName,
@@ -667,8 +711,9 @@ class SupabaseChatApi {
           'topic': chatId,
           'subtitle': '$senderName sent a message',
           'title': grpName,
-          'body': msg.contains(AppConstants.secretMarker) ? '⦿ Image' : msg,
+          'body': MessageParser.formatLastMessagePreview(msg),
           'send_id': chatId,
+          'chat_id': chatId,
         }),
       );
     } catch (_) {}

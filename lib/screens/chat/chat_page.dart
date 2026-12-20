@@ -5,6 +5,7 @@ import 'package:aera/core/constants/app_constants.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/media_service.dart';
+import 'package:aera/core/services/notification_service.dart';
 import 'package:aera/core/services/sound_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
@@ -77,6 +78,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _myEmail = AuthService.instance.currentEmail ?? '';
     _myName = AuthService.instance.currentDisplayName;
     _chatId = MessageParser.buildChatId(_myEmail, widget.contactId);
+    NotificationService.instance.setActiveChat(_chatId);
 
     _initPresenceAndRealtime();
     _syncNewMessages();
@@ -491,6 +493,9 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
 
   @override
   void dispose() {
+    if (NotificationService.instance.activeChatId == _chatId) {
+      NotificationService.instance.setActiveChat(null);
+    }
     WidgetsBinding.instance.removeObserver(this);
     _typingTimer?.cancel();
     _remoteTypingTimeout?.cancel();

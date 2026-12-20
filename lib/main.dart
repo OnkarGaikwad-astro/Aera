@@ -54,6 +54,7 @@ class MyApp extends StatefulWidget {
 class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   StreamSubscription<RemoteMessage>? _fcmSub;
   StreamSubscription<RemoteMessage>? _fcmOpenedSub;
+  StreamSubscription<String>? _fcmTokenSub;
   Timer? _presenceHeartbeat;
 
   @override
@@ -87,6 +88,12 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           _refreshAllChats();
         }
         NotificationService.instance.showForegroundNotification(message);
+      });
+
+      _fcmTokenSub = FirebaseMessaging.instance.onTokenRefresh.listen((_) {
+        if (AuthService.instance.isLoggedIn) {
+          chatApi.saveFcmToken();
+        }
       });
     }
 
@@ -155,6 +162,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     SyncQueueService.instance.stopAutoRetry();
     _fcmSub?.cancel();
     _fcmOpenedSub?.cancel();
+    _fcmTokenSub?.cancel();
     super.dispose();
   }
 

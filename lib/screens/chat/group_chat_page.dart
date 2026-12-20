@@ -5,6 +5,7 @@ import 'package:aera/core/constants/app_constants.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/media_service.dart';
+import 'package:aera/core/services/notification_service.dart';
 import 'package:aera/core/services/sound_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
@@ -72,6 +73,7 @@ class _GroupChatPageState extends State<GroupChatPage>
     }
     _myEmail = AuthService.instance.currentEmail ?? '';
     _myName = AuthService.instance.currentDisplayName;
+    NotificationService.instance.setActiveChat(widget.chatId);
 
     _resolveGroupName();
     _loadMemberCount();
@@ -498,6 +500,9 @@ class _GroupChatPageState extends State<GroupChatPage>
 
   @override
   void dispose() {
+    if (NotificationService.instance.activeChatId == widget.chatId) {
+      NotificationService.instance.setActiveChat(null);
+    }
     WidgetsBinding.instance.removeObserver(this);
     _typingTimer?.cancel();
     for (final timer in _typingExpiryTimers.values) {

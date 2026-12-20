@@ -15,6 +15,7 @@ import 'package:aera/screens/home/widgets/home_drawer.dart';
 import 'package:aera/screens/settings/about_developer_page.dart';
 import 'package:aera/screens/settings/settings_page.dart';
 import 'package:aera/widgets/local_image_preview.dart';
+import 'package:aera/widgets/snapchat_refresh.dart';
 import 'package:aera/widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -38,6 +39,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   RealtimeChannel? _typingChannel;
   final TextEditingController _searchController = TextEditingController();
   bool _showSearch = false;
+  bool _isRefreshing = false;
   String _searchQuery = '';
   int _filterIndex = 0; // 0: All, 1: Unread, 2: Groups
 
@@ -203,12 +205,27 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   }
 
   Future<void> _onRefresh() async {
-    await SyncQueueService.instance.flushQueue();
-    await Future.wait([
-      refreshContacts(),
-      refreshAllChats(),
-    ]);
-    await _fetchOnlineContacts();
+    if (_isRefreshing) return;
+    if (AppState.instance.hapticsEnabled.value) {
+      HapticFeedback.mediumImpact();
+    }
+    if (mounted) setState(() => _isRefreshing = true);
+    try {
+      await Future.wait([
+        SyncQueueService.instance.flushQueue(),
+        refreshContacts(),
+        refreshAllChats(),
+        _fetchOnlineContacts(),
+      ]).timeout(const Duration(seconds: 12));
+    } catch (_) {
+    } finally {
+      if (mounted) {
+        setState(() => _isRefreshing = false);
+        if (AppState.instance.hapticsEnabled.value) {
+          HapticFeedback.heavyImpact();
+        }
+      }
+    }
   }
 
   Future<void> _clearContactChat(Map<String, dynamic> contact) async {
@@ -809,9 +826,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
           final count = contactsData['contact_count'] as int?;
           final list = contactsData['contacts'];
 
-          return RefreshIndicator(
-            elevation: 10,
-            color: kAccentVariant,
+          return SnapchatStyleRefresh(
             onRefresh: _onRefresh,
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 220),
