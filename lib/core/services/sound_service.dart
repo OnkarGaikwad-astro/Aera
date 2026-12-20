@@ -1,10 +1,13 @@
 import 'package:aera/core/services/app_state.dart';
 import 'package:audioplayers/audioplayers.dart';
+import 'package:flutter/foundation.dart';
 
 class SoundService {
   SoundService._() {
-    _sendPlayer.setPlayerMode(PlayerMode.lowLatency);
-    _receivePlayer.setPlayerMode(PlayerMode.lowLatency);
+    if (!kIsWeb) {
+      _sendPlayer.setPlayerMode(PlayerMode.lowLatency);
+      _receivePlayer.setPlayerMode(PlayerMode.lowLatency);
+    }
   }
 
   static final SoundService instance = SoundService._();

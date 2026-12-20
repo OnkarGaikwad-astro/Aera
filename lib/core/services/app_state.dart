@@ -40,6 +40,10 @@ class AppState {
   final ValueNotifier<bool> enterToSend = ValueNotifier<bool>(false);
   final ValueNotifier<bool> autoDownloadMedia = ValueNotifier<bool>(true);
   final ValueNotifier<bool> inAppNotifications = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> notificationPreviewsEnabled =
+      ValueNotifier<bool>(true);
+  final ValueNotifier<bool> swipeToReplyEnabled = ValueNotifier<bool>(true);
+  final ValueNotifier<int> imageQuality = ValueNotifier<int>(35);
   final ValueNotifier<Set<String>> pinnedChatIds =
       ValueNotifier<Set<String>>({});
   final ValueNotifier<Set<String>> mutedChatIds =
@@ -61,6 +65,11 @@ class AppState {
         (themeBox.get('autoDownloadMedia') as bool?) ?? true;
     inAppNotifications.value =
         (themeBox.get('inAppNotifications') as bool?) ?? true;
+    notificationPreviewsEnabled.value =
+        (themeBox.get('notificationPreviewsEnabled') as bool?) ?? true;
+    swipeToReplyEnabled.value =
+        (themeBox.get('swipeToReplyEnabled') as bool?) ?? true;
+    imageQuality.value = (themeBox.get('imageQuality') as int?) ?? 35;
     final rawPinned = themeBox.get('pinnedChats');
     if (rawPinned is List) {
       pinnedChatIds.value = rawPinned.map((e) => e.toString()).toSet();
@@ -177,6 +186,22 @@ class AppState {
   void setInAppNotifications(bool value) {
     inAppNotifications.value = value;
     Hive.box(AppConstants.hiveBoxTheme).put('inAppNotifications', value);
+  }
+
+  void setNotificationPreviewsEnabled(bool value) {
+    notificationPreviewsEnabled.value = value;
+    Hive.box(AppConstants.hiveBoxTheme)
+        .put('notificationPreviewsEnabled', value);
+  }
+
+  void setSwipeToReplyEnabled(bool value) {
+    swipeToReplyEnabled.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('swipeToReplyEnabled', value);
+  }
+
+  void setImageQuality(int quality) {
+    imageQuality.value = quality;
+    Hive.box(AppConstants.hiveBoxTheme).put('imageQuality', quality);
   }
 
   bool isChatPinned(String chatId) => pinnedChatIds.value.contains(chatId);

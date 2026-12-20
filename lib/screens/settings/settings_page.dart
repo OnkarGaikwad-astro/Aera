@@ -2,6 +2,7 @@ import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/media_service.dart';
+import 'package:aera/core/services/notification_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
 import 'package:aera/screens/auth/login_page.dart';
@@ -344,6 +345,83 @@ class _SettingsPageState extends State<SettingsPage> {
     return result == true;
   }
 
+  void _pickImageQuality(int currentQuality) {
+    final c = AppThemeColors.of(context);
+    final accent = c.isDark ? kPendingBubbleColor : kPrimaryVariant;
+    const options = [
+      (label: 'Data Saver', desc: 'Fastest uploads • 25% quality', value: 25),
+      (label: 'Balanced', desc: 'Recommended • 45% quality', value: 45),
+      (label: 'High Quality', desc: 'Sharpest photos • 80% quality', value: 80),
+    ];
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 38,
+              height: 4,
+              decoration: BoxDecoration(
+                color: c.border,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Photo Upload Quality',
+                  style: GoogleFonts.josefinSans(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
+                  ),
+                ),
+              ),
+            ),
+            for (final opt in options)
+              ListTile(
+                contentPadding:
+                    const EdgeInsets.symmetric(horizontal: 20, vertical: 2),
+                title: Text(
+                  opt.label,
+                  style: GoogleFonts.josefinSans(
+                    fontSize: 15,
+                    fontWeight: FontWeight.w600,
+                    color: c.textPrimary,
+                  ),
+                ),
+                subtitle: Text(
+                  opt.desc,
+                  style: GoogleFonts.josefinSans(
+                    fontSize: 12.5,
+                    color: c.textSecondary,
+                  ),
+                ),
+                trailing: currentQuality == opt.value
+                    ? Icon(Icons.check_circle_rounded, color: accent, size: 22)
+                    : Icon(Icons.circle_outlined, color: c.border, size: 22),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  AppState.instance.setImageQuality(opt.value);
+                  Navigator.pop(ctx);
+                },
+              ),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showAboutDialog() {
     final c = AppThemeColors.of(context);
     showDialog<void>(
@@ -622,6 +700,34 @@ class _SettingsPageState extends State<SettingsPage> {
                   onChanged: AppState.instance.setAutoDownloadMedia,
                 ),
               ),
+              const _GroupDivider(),
+              ValueListenableBuilder<bool>(
+                valueListenable: AppState.instance.swipeToReplyEnabled,
+                builder: (_, swipeReply, _) => _SwitchSettingTile(
+                  icon: Icons.reply_rounded,
+                  title: 'Swipe to Reply',
+                  subtitle: 'Swipe right on any message to quote it',
+                  value: swipeReply,
+                  onChanged: AppState.instance.setSwipeToReplyEnabled,
+                ),
+              ),
+              const _GroupDivider(),
+              ValueListenableBuilder<int>(
+                valueListenable: AppState.instance.imageQuality,
+                builder: (_, quality, _) {
+                  final label = quality >= 70
+                      ? 'High ($quality%)'
+                      : (quality >= 40
+                          ? 'Balanced ($quality%)'
+                          : 'Data Saver ($quality%)');
+                  return _TapSettingTile(
+                    icon: Icons.high_quality_outlined,
+                    title: 'Photo Upload Quality',
+                    subtitle: label,
+                    onTap: () => _pickImageQuality(quality),
+                  );
+                },
+              ),
             ],
           ),
           const SizedBox(height: 18),
@@ -683,6 +789,29 @@ class _SettingsPageState extends State<SettingsPage> {
                   onChanged: AppState.instance.setInAppNotifications,
                 ),
               ),
+              const _GroupDivider(),
+              ValueListenableBuilder<bool>(
+                valueListenable: AppState.instance.notificationPreviewsEnabled,
+                builder: (_, previews, _) => _SwitchSettingTile(
+                  icon: Icons.visibility_outlined,
+                  title: 'Message Previews',
+                  subtitle: 'Show message text inside notifications',
+                  value: previews,
+                  onChanged: AppState.instance.setNotificationPreviewsEnabled,
+                ),
+              ),
+              if (!kIsWeb) ...[
+                const _GroupDivider(),
+                _TapSettingTile(
+                  icon: Icons.notifications_none_rounded,
+                  title: 'Test Notification',
+                  subtitle: 'Preview how Aera notifications look',
+                  onTap: () async {
+                    HapticFeedback.selectionClick();
+                    await NotificationService.instance.sendTestNotification();
+                  },
+                ),
+              ],
               const _GroupDivider(),
               _TapSettingTile(
                 icon: Icons.tune_rounded,

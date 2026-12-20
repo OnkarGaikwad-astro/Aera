@@ -1,3 +1,4 @@
+import 'package:aera/core/services/app_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
@@ -86,9 +87,15 @@ class _MessageTileState extends State<MessageTile>
 
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onHorizontalDragUpdate: _onHorizontalDragUpdate,
-      onHorizontalDragEnd: (_) => _onHorizontalDragEnd(),
-      onHorizontalDragCancel: _onHorizontalDragEnd,
+      onHorizontalDragUpdate: AppState.instance.swipeToReplyEnabled.value
+          ? _onHorizontalDragUpdate
+          : null,
+      onHorizontalDragEnd: AppState.instance.swipeToReplyEnabled.value
+          ? (_) => _onHorizontalDragEnd()
+          : null,
+      onHorizontalDragCancel: AppState.instance.swipeToReplyEnabled.value
+          ? _onHorizontalDragEnd
+          : null,
       child: Stack(
         alignment: Alignment.centerLeft,
         children: [

@@ -542,13 +542,22 @@ class SupabaseChatApi {
           receiver != 'Aurex AI' &&
           receiver != 'chatbot' &&
           sender != 'Aurex AI') {
+        final parsedImg = type != 'reply'
+            ? MessageParser.parseImageMessage(msg, type: type)
+            : null;
+        final notifBody = parsedImg != null
+            ? (parsedImg.caption.isNotEmpty
+                ? parsedImg.caption
+                : 'Sent a photo')
+            : lastMsgPreview;
         unawaited(
           _sendDirectNotification(
             chatId: chatId,
             senderId: sender,
             receiverId: receiver,
             senderName: name,
-            previewMsg: lastMsgPreview,
+            previewMsg: notifBody,
+            imageUrl: parsedImg?.imageUrl,
           ),
         );
       }
@@ -653,7 +662,24 @@ class SupabaseChatApi {
         })
         .eq('chat_id', chatId);
 
-    unawaited(_sendGroupNotification(chatId, name, grpName, lastMsgPreview));
+    final parsedGrpImg = type != 'reply'
+        ? MessageParser.parseImageMessage(msg, type: type)
+        : null;
+    final grpNotifBody = parsedGrpImg != null
+        ? (parsedGrpImg.caption.isNotEmpty
+            ? parsedGrpImg.caption
+            : 'Sent a photo')
+        : lastMsgPreview;
+    unawaited(
+      _sendGroupNotification(
+        chatId,
+        sender,
+        name,
+        grpName,
+        grpNotifBody,
+        imageUrl: parsedGrpImg?.imageUrl,
+      ),
+    );
 
     if (inserted != null) {
       final mapped = mapMessageRow(inserted);
@@ -673,6 +699,7 @@ class SupabaseChatApi {
     required String receiverId,
     required String senderName,
     required String previewMsg,
+    String? imageUrl,
   }) async {
     try {
       final row = await _db
@@ -683,6 +710,9 @@ class SupabaseChatApi {
       final token = row?['fcm_token']?.toString() ?? '';
       if (token.isEmpty) return;
 
+      final senderPic = FirebaseAuth.instance.currentUser?.photoURL ??
+          AppConstants.defaultAvatarUrl;
+
       await http.post(
         Uri.parse(notificationServerUrl),
         headers: {'Content-Type': 'application/json'},
@@ -692,6 +722,8 @@ class SupabaseChatApi {
           'body': previewMsg,
           'send_id': senderId,
           'chat_id': chatId,
+          'sender_pic': senderPic,
+          if (imageUrl != null && imageUrl.isNotEmpty) 'image_url': imageUrl,
         }),
       );
     } catch (_) {}
@@ -699,21 +731,31 @@ class SupabaseChatApi {
 
   Future<void> _sendGroupNotification(
     String chatId,
+    String senderId,
     String senderName,
     String grpName,
-    String msg,
-  ) async {
+    String msg, {
+    String? imageUrl,
+  }) async {
     try {
+      final senderPic = FirebaseAuth.instance.currentUser?.photoURL ??
+          AppConstants.defaultAvatarUrl;
+
       await http.post(
         Uri.parse(notificationServerUrl),
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'topic': chatId,
-          'subtitle': '$senderName sent a message',
+          'subtitle': imageUrl != null && imageUrl.isNotEmpty
+              ? '$senderName shared a photo'
+              : '$senderName sent a message',
           'title': grpName,
           'body': MessageParser.formatLastMessagePreview(msg),
           'send_id': chatId,
           'chat_id': chatId,
+          'sender_id': senderId,
+          'sender_pic': senderPic,
+          if (imageUrl != null && imageUrl.isNotEmpty) 'image_url': imageUrl,
         }),
       );
     } catch (_) {}

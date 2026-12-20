@@ -1,5 +1,6 @@
 import 'dart:io';
 
+import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
@@ -13,18 +14,18 @@ class MediaService {
 
   final ImagePicker _picker = ImagePicker();
 
-  Future<XFile?> pickImageFromGallery({int imageQuality = 25}) async {
+  Future<XFile?> pickImageFromGallery({int? imageQuality}) async {
     return _picker.pickImage(
-      imageQuality: imageQuality,
+      imageQuality: imageQuality ?? AppState.instance.imageQuality.value,
       source: ImageSource.gallery,
     );
   }
 
   Future<List<XFile>> pickMultipleImagesFromGallery({
-    int imageQuality = 35,
+    int? imageQuality,
   }) async {
     return _picker.pickMultiImage(
-      imageQuality: imageQuality,
+      imageQuality: imageQuality ?? AppState.instance.imageQuality.value,
     );
   }
 

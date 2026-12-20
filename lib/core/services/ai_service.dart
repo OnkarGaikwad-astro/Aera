@@ -23,11 +23,7 @@ class AiService {
       await chatApi.fetchApiKeys();
     }
 
-    String cleanPrompt = prompt;
-    if (prompt.contains('@Aurex')) {
-      final parts = prompt.split('@Aurex');
-      cleanPrompt = parts.length > 1 ? parts.sublist(1).join('@Aurex').trim() : prompt;
-    }
+    final cleanPrompt = prompt.replaceAll('@Aurex', '').trim();
 
     String contextSnippet = '';
     if (useContextSearch && chatId != null && cleanPrompt.isNotEmpty) {
