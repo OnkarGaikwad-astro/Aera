@@ -17,40 +17,36 @@ import 'package:http/http.dart' as http;
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
-String _formatNotificationBody(
-  String rawBody,
-  String subtitle, {
+String _extractCleanMessageText(
+  String rawBody, {
   bool hasImage = false,
   bool showPreview = true,
 }) {
   if (!showPreview) {
-    final trimmedSub = subtitle.trim();
-    if (hasImage) {
-      return trimmedSub.isNotEmpty
-          ? trimmedSub.replaceFirst('sent a message', 'shared a photo')
-          : 'Sent a photo';
-    }
-    return trimmedSub.isNotEmpty ? trimmedSub : 'New message';
+    return hasImage ? 'Sent a photo' : 'New message';
   }
-
   final trimmedBody = rawBody.trim();
-  final cleaned = trimmedBody.isNotEmpty
-      ? MessageParser.formatLastMessagePreview(trimmedBody)
-      : '';
-  final isGenericPhoto =
-      hasImage &&
-      (cleaned == 'Photo' || cleaned == 'Sent a photo' || cleaned.isEmpty);
-  final trimmedSub = subtitle.trim();
-
-  if (isGenericPhoto) {
-    if (trimmedSub.isNotEmpty) {
-      return trimmedSub.replaceFirst('sent a message', 'shared a photo');
-    }
+  if (trimmedBody.isEmpty) {
+    return hasImage ? 'Sent a photo' : '';
+  }
+  final cleaned = MessageParser.formatLastMessagePreview(trimmedBody);
+  if (hasImage && (cleaned == 'Photo' || cleaned.isEmpty)) {
     return 'Sent a photo';
   }
+  return cleaned;
+}
 
-  if (cleaned.isEmpty) return trimmedSub;
-  return trimmedSub.isNotEmpty ? '$trimmedSub\n$cleaned' : cleaned;
+String _resolveSenderName(Map<String, dynamic> data, String fallbackTitle) {
+  final explicit = data['sender_name']?.toString().trim() ?? '';
+  if (explicit.isNotEmpty) return explicit;
+  final sub = data['subtitle']?.toString().trim() ?? '';
+  if (sub.isNotEmpty) {
+    return sub
+        .replaceFirst(' sent a message', '')
+        .replaceFirst(' shared a photo', '')
+        .trim();
+  }
+  return fallbackTitle;
 }
 
 int _notificationIdFor(String key) {
@@ -58,7 +54,7 @@ int _notificationIdFor(String key) {
   return key.hashCode & 0x7fffffff;
 }
 
-Future<ByteArrayAndroidBitmap?> _loadBitmap(
+Future<Uint8List?> _loadImageBytes(
   String? url, {
   bool checkAvatarCache = false,
   Duration timeout = const Duration(seconds: 4),
@@ -66,14 +62,12 @@ Future<ByteArrayAndroidBitmap?> _loadBitmap(
   if (url == null || !url.startsWith('http')) return null;
   if (checkAvatarCache) {
     final cached = AvatarCacheService.instance.getCachedBytes(url);
-    if (cached != null && cached.isNotEmpty) {
-      return ByteArrayAndroidBitmap(cached);
-    }
+    if (cached != null && cached.isNotEmpty) return cached;
   }
   try {
     final res = await http.get(Uri.parse(url)).timeout(timeout);
     if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
-      return ByteArrayAndroidBitmap(res.bodyBytes);
+      return res.bodyBytes;
     }
   } catch (_) {}
   return null;
@@ -81,7 +75,8 @@ Future<ByteArrayAndroidBitmap?> _loadBitmap(
 
 Future<NotificationDetails> _buildNotificationDetails({
   required String title,
-  required String body,
+  required String messageText,
+  required String senderName,
   required bool isGroup,
   String? imageUrl,
   String? senderPicUrl,
@@ -90,26 +85,51 @@ Future<NotificationDetails> _buildNotificationDetails({
   bool enableVibration = true,
 }) async {
   final results = await Future.wait([
-    _loadBitmap(senderPicUrl, checkAvatarCache: checkAvatarCache),
-    _loadBitmap(imageUrl, timeout: const Duration(seconds: 5)),
+    _loadImageBytes(senderPicUrl, checkAvatarCache: checkAvatarCache),
+    _loadImageBytes(imageUrl, timeout: const Duration(seconds: 5)),
   ]);
 
-  final avatarBitmap = results[0];
-  final photoBitmap = results[1];
+  final avatarBytes = results[0];
+  final photoBytes = results[1];
+  final avatarBitmap =
+      avatarBytes != null ? ByteArrayAndroidBitmap(avatarBytes) : null;
+  final photoBitmap =
+      photoBytes != null ? ByteArrayAndroidBitmap(photoBytes) : null;
+  final avatarIcon =
+      avatarBytes != null ? ByteArrayAndroidIcon(avatarBytes) : null;
 
-  final StyleInformation style = photoBitmap != null
-      ? BigPictureStyleInformation(
-          photoBitmap,
-          largeIcon: avatarBitmap,
-          hideExpandedLargeIcon: false,
-          contentTitle: title,
-          summaryText: body,
-        )
-      : BigTextStyleInformation(
-          body,
-          contentTitle: title,
-          summaryText: isGroup ? 'Group' : 'Direct message',
-        );
+  final StyleInformation style;
+  if (photoBitmap != null) {
+    final summary = isGroup ? '<b>$senderName</b>: $messageText' : messageText;
+    style = BigPictureStyleInformation(
+      photoBitmap,
+      largeIcon: avatarBitmap,
+      hideExpandedLargeIcon: false,
+      contentTitle: title,
+      summaryText: summary,
+      htmlFormatSummaryText: true,
+    );
+  } else {
+    final sender = Person(
+      name: senderName,
+      icon: avatarIcon,
+    );
+    final me = Person(
+      name: AuthService.instance.currentDisplayName,
+    );
+    style = MessagingStyleInformation(
+      me,
+      groupConversation: isGroup,
+      conversationTitle: isGroup ? title : null,
+      messages: [
+        Message(
+          messageText,
+          DateTime.now(),
+          sender,
+        ),
+      ],
+    );
+  }
 
   return NotificationDetails(
     android: AndroidNotificationDetails(
@@ -121,7 +141,6 @@ Future<NotificationDetails> _buildNotificationDetails({
       color: kPrimaryVariant,
       category: AndroidNotificationCategory.message,
       groupKey: 'aera_messages',
-      subText: isGroup ? 'Group' : null,
       largeIcon: avatarBitmap ?? photoBitmap,
       styleInformation: style,
       playSound: playSound,
@@ -150,35 +169,33 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
 
   final sendId = message.data['send_id']?.toString() ?? '';
   final chatId = message.data['chat_id']?.toString() ?? sendId;
-  final subtitle = message.data['subtitle']?.toString() ?? '';
   final imageUrl = message.data['image_url']?.toString();
   final senderPic = message.data['sender_pic']?.toString();
   final body =
       message.data['body']?.toString() ?? message.notification?.body ?? '';
   final hasImage = imageUrl != null && imageUrl.isNotEmpty;
-  if (body.trim().isEmpty && !hasImage && subtitle.trim().isEmpty) {
+  if (body.trim().isEmpty && !hasImage) {
     return;
   }
 
   final title = message.data['title']?.toString() ??
       message.notification?.title ??
       AppConstants.appName;
-  final displayBody = _formatNotificationBody(
-    body,
-    subtitle,
-    hasImage: hasImage,
-  );
-  if (displayBody.trim().isEmpty) return;
+  final senderName = _resolveSenderName(message.data, title);
+  final messageText = _extractCleanMessageText(body, hasImage: hasImage);
+  if (messageText.trim().isEmpty) return;
 
   final isGroup = sendId.isNotEmpty && !sendId.contains('@');
   final details = await _buildNotificationDetails(
     title: title,
-    body: displayBody,
+    messageText: messageText,
+    senderName: senderName,
     isGroup: isGroup,
     imageUrl: imageUrl,
     senderPicUrl: senderPic,
   );
 
+  final displayBody = isGroup ? '$senderName: $messageText' : messageText;
   await flnBg.show(
     _notificationIdFor(chatId),
     title,
@@ -277,32 +294,32 @@ class NotificationService {
       return;
     }
 
-    final subtitle = message.data['subtitle']?.toString() ?? '';
     final imageUrl = message.data['image_url']?.toString();
     final senderPic = message.data['sender_pic']?.toString();
     final body =
         message.data['body']?.toString() ?? message.notification?.body ?? '';
     final hasImage = imageUrl != null && imageUrl.isNotEmpty;
-    if (body.trim().isEmpty && !hasImage && subtitle.trim().isEmpty) {
+    if (body.trim().isEmpty && !hasImage) {
       return;
     }
 
     final title = message.data['title']?.toString() ??
         message.notification?.title ??
         AppConstants.appName;
+    final senderName = _resolveSenderName(message.data, title);
     final showPreview = AppState.instance.notificationPreviewsEnabled.value;
-    final displayBody = _formatNotificationBody(
+    final messageText = _extractCleanMessageText(
       body,
-      subtitle,
       hasImage: hasImage,
       showPreview: showPreview,
     );
-    if (displayBody.trim().isEmpty) return;
+    if (messageText.trim().isEmpty) return;
 
     final isGroup = sendId.isNotEmpty && !sendId.contains('@');
     final details = await _buildNotificationDetails(
       title: title,
-      body: displayBody,
+      messageText: messageText,
+      senderName: senderName,
       isGroup: isGroup,
       imageUrl: showPreview ? imageUrl : null,
       senderPicUrl: senderPic,
@@ -311,6 +328,7 @@ class NotificationService {
       enableVibration: AppState.instance.hapticsEnabled.value,
     );
 
+    final displayBody = isGroup ? '$senderName: $messageText' : messageText;
     await _plugin.show(
       _notificationIdFor(targetChatId ?? sendId),
       title,
@@ -324,7 +342,8 @@ class NotificationService {
     if (kIsWeb) return;
     final details = await _buildNotificationDetails(
       title: 'Aera',
-      body: 'Notifications are configured and ready!',
+      messageText: 'Notifications are configured and ready!',
+      senderName: 'Aurex AI',
       isGroup: false,
       senderPicUrl: AppConstants.aiAvatarUrl,
       checkAvatarCache: true,

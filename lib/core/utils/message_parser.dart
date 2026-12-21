@@ -13,11 +13,13 @@ class ParsedReplyMessage {
   final String senderName;
   final String quotedBody;
   final String replyBody;
+  final String? replyToId;
 
   const ParsedReplyMessage({
     required this.senderName,
     required this.quotedBody,
     required this.replyBody,
+    this.replyToId,
   });
 }
 
@@ -104,6 +106,7 @@ class MessageParser {
         senderName: json['sender']?.toString().trim() ?? '',
         quotedBody: json['quoted']?.toString().trim() ?? '',
         replyBody: json['body']?.toString().trim() ?? '',
+        replyToId: json['reply_to_id']?.toString(),
       );
     }
 
@@ -129,12 +132,17 @@ class MessageParser {
     required String senderName,
     required String originalMsg,
     required String replyText,
+    String? replyToId,
   }) {
-    final quotedPreview = extractDisplayPreview(originalMsg);
+    final img = parseImageMessage(originalMsg);
+    final quotedPayload = img != null
+        ? encodeImageMessage(img.imageUrl, img.caption)
+        : extractDisplayPreview(originalMsg);
     return jsonEncode({
       'sender': senderName,
-      'quoted': quotedPreview,
+      'quoted': quotedPayload,
       'body': replyText,
+      if (replyToId != null && replyToId.isNotEmpty) 'reply_to_id': replyToId,
     });
   }
 

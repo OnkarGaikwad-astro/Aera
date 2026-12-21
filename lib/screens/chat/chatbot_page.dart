@@ -40,7 +40,10 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
 
   bool _botTyping = false;
   bool _showScrollToBottom = false;
+  final FocusNode _inputFocusNode = FocusNode();
   int? _replyIndex;
+  int? _highlightedIndex;
+  Timer? _highlightTimer;
   String _draftText = '';
   List<XFile> _selectedImages = [];
 
@@ -159,6 +162,7 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
         senderName: senderName,
         originalMsg: target['msg']?.toString() ?? '',
         replyText: text,
+        replyToId: target['conversation_id']?.toString(),
       );
       await SyncQueueService.instance.enqueueChatbotMessage(
         chatId: _chatId,
@@ -261,6 +265,8 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
     _scrollController.removeListener(_handleScroll);
     _scrollController.dispose();
     _msgController.dispose();
+    _inputFocusNode.dispose();
+    _highlightTimer?.cancel();
     super.dispose();
   }
 
@@ -538,22 +544,90 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
                                       message: msg,
                                       realIndex: realIndex,
                                       onReply: () {
-                                        HapticFeedback.heavyImpact();
+                                        HapticFeedback.selectionClick();
                                         setState(() => _replyIndex = realIndex);
+                                        _inputFocusNode.requestFocus();
                                       },
-                                      child: MessageBubble(
-                                        message: msg,
-                                        currentUserName: _myName,
-                                        showSeenIndicator: false,
-                                        canDeleteForMe: false,
-                                        canSaveImage: false,
-                                        highlightAurexBubble: false,
-                                        onReply: () => setState(
-                                          () => _replyIndex = realIndex,
-                                        ),
-                                        onDeleteForEveryone: () =>
-                                            _deleteMessage(
-                                          msg['conversation_id'],
+                                      child: AnimatedContainer(
+                                        duration:
+                                            const Duration(milliseconds: 240),
+                                        color: _highlightedIndex == realIndex
+                                            ? (isDark
+                                                ? kPendingBubbleColor
+                                                    .withValues(alpha: 0.16)
+                                                : kPrimaryVariant
+                                                    .withValues(alpha: 0.1))
+                                            : Colors.transparent,
+                                        child: MessageBubble(
+                                          message: msg,
+                                          currentUserName: _myName,
+                                          showSeenIndicator: false,
+                                          canDeleteForMe: false,
+                                          canSaveImage: false,
+                                          highlightAurexBubble: false,
+                                          onReply: () {
+                                            HapticFeedback.selectionClick();
+                                            setState(
+                                              () => _replyIndex = realIndex,
+                                            );
+                                            _inputFocusNode.requestFocus();
+                                          },
+                                          onTapQuoted: () {
+                                            final parsed =
+                                                MessageParser.parseReplyMessage(
+                                              msg['msg']?.toString() ?? '',
+                                            );
+                                            int targetIdx = -1;
+                                            if (parsed.replyToId != null &&
+                                                parsed.replyToId!.isNotEmpty) {
+                                              targetIdx = messages.indexWhere(
+                                                (m) =>
+                                                    m['conversation_id']
+                                                        ?.toString() ==
+                                                    parsed.replyToId,
+                                              );
+                                            }
+                                            if (targetIdx == -1) return;
+                                            HapticFeedback.selectionClick();
+                                            if (_scrollController.hasClients) {
+                                              final reverseIndex =
+                                                  (messages.length - 1) -
+                                                      targetIdx;
+                                              final offset =
+                                                  (reverseIndex * 74.0).clamp(
+                                                0.0,
+                                                _scrollController
+                                                    .position.maxScrollExtent,
+                                              );
+                                              _scrollController.animateTo(
+                                                offset,
+                                                duration: const Duration(
+                                                  milliseconds: 340,
+                                                ),
+                                                curve: Curves.easeOutCubic,
+                                              );
+                                            }
+                                            _highlightTimer?.cancel();
+                                            setState(
+                                              () =>
+                                                  _highlightedIndex = targetIdx,
+                                            );
+                                            _highlightTimer = Timer(
+                                              const Duration(milliseconds: 950),
+                                              () {
+                                                if (mounted) {
+                                                  setState(
+                                                    () => _highlightedIndex =
+                                                        null,
+                                                  );
+                                                }
+                                              },
+                                            );
+                                          },
+                                          onDeleteForEveryone: () =>
+                                              _deleteMessage(
+                                            msg['conversation_id'],
+                                          ),
                                         ),
                                       ),
                                     ),
@@ -634,6 +708,7 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
                   right: 0,
                   child: ChatInputBar(
                     controller: _msgController,
+                    focusNode: _inputFocusNode,
                     hintText: 'Ask Aurex anything...',
                     showMediaAndMention: false,
                     onPickImage: _pickImages,

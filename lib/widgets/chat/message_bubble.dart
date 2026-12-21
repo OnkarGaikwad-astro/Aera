@@ -22,6 +22,7 @@ class MessageBubble extends StatelessWidget {
   final bool canSaveImage;
   final bool highlightAurexBubble;
   final VoidCallback onReply;
+  final VoidCallback? onTapQuoted;
   final VoidCallback? onDeleteForEveryone;
   final VoidCallback? onDeleteForMe;
   final Future<void> Function(String imageUrl)? onSaveImage;
@@ -38,6 +39,7 @@ class MessageBubble extends StatelessWidget {
     this.canDeleteForMe = true,
     this.canSaveImage = true,
     this.highlightAurexBubble = true,
+    this.onTapQuoted,
     this.onDeleteForEveryone,
     this.onDeleteForMe,
     this.onSaveImage,
@@ -328,11 +330,14 @@ class MessageBubble extends StatelessWidget {
                       padding: const EdgeInsets.only(left: 2),
                       child: _buildGroupSenderHeader(senderPic, headerName),
                     ),
-                  _buildQuotedHeader(
-                    sender: quotedSender,
-                    quotedBody: parsedReply.quotedBody,
-                    accentColor: isSentByMe ? kAccent : kPrimaryVariant,
-                    context: context,
+                  GestureDetector(
+                    onTap: onTapQuoted,
+                    child: _buildQuotedHeader(
+                      sender: quotedSender,
+                      quotedBody: parsedReply.quotedBody,
+                      accentColor: isSentByMe ? kAccent : kPrimaryVariant,
+                      context: context,
+                    ),
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(6, 6, 6, 2),

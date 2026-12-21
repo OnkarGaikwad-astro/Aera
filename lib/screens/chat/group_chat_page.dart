@@ -59,7 +59,10 @@ class _GroupChatPageState extends State<GroupChatPage>
   final Map<String, String> _memberPics = {};
   bool _showScrollToBottom = false;
   final List<XFile> _selectedImages = [];
+  final FocusNode _inputFocusNode = FocusNode();
   int? _replyIndex;
+  int? _highlightedIndex;
+  Timer? _highlightTimer;
   String _draftText = '';
   DateTime? _lastTypingSentAt;
 
@@ -371,6 +374,7 @@ class _GroupChatPageState extends State<GroupChatPage>
         senderName: senderName,
         originalMsg: target['msg']?.toString() ?? '',
         replyText: text,
+        replyToId: target['conversation_id']?.toString(),
       );
       await SyncQueueService.instance.enqueueGroupMessage(
         chatId: widget.chatId,
@@ -516,8 +520,61 @@ class _GroupChatPageState extends State<GroupChatPage>
     _scrollController.removeListener(_handleScroll);
     _scrollController.dispose();
     _msgController.dispose();
+    _inputFocusNode.dispose();
+    _highlightTimer?.cancel();
     chatApi.setTypingStatus(widget.chatId, false);
     super.dispose();
+  }
+
+  void _startReply(int index) {
+    HapticFeedback.selectionClick();
+    setState(() => _replyIndex = index);
+    _inputFocusNode.requestFocus();
+  }
+
+  void _jumpToQuotedMessage(
+    Map<String, dynamic> replyMsg,
+    List<Map<String, dynamic>> messages,
+  ) {
+    final parsed = MessageParser.parseReplyMessage(
+      replyMsg['msg']?.toString() ?? '',
+    );
+    int targetIdx = -1;
+    if (parsed.replyToId != null && parsed.replyToId!.isNotEmpty) {
+      targetIdx = messages.indexWhere(
+        (m) => m['conversation_id']?.toString() == parsed.replyToId,
+      );
+    }
+    if (targetIdx == -1 && parsed.quotedBody.isNotEmpty) {
+      targetIdx = messages.lastIndexWhere((m) {
+        final raw = m['msg']?.toString() ?? '';
+        final preview = MessageParser.extractDisplayPreview(
+          raw,
+          type: m['type']?.toString(),
+        );
+        return raw == parsed.quotedBody || preview == parsed.quotedBody;
+      });
+    }
+    if (targetIdx == -1) return;
+
+    HapticFeedback.selectionClick();
+    if (_scrollController.hasClients) {
+      final reverseIndex = (messages.length - 1) - targetIdx;
+      final estimatedOffset = (reverseIndex * 74.0).clamp(
+        0.0,
+        _scrollController.position.maxScrollExtent,
+      );
+      _scrollController.animateTo(
+        estimatedOffset,
+        duration: const Duration(milliseconds: 340),
+        curve: Curves.easeOutCubic,
+      );
+    }
+    _highlightTimer?.cancel();
+    setState(() => _highlightedIndex = targetIdx);
+    _highlightTimer = Timer(const Duration(milliseconds: 950), () {
+      if (mounted) setState(() => _highlightedIndex = null);
+    });
   }
 
   void _handleScroll() {
@@ -859,30 +916,41 @@ class _GroupChatPageState extends State<GroupChatPage>
                                     MessageTile(
                                       message: msg,
                                       realIndex: realIndex,
-                                      onReply: () {
-                                        HapticFeedback.heavyImpact();
-                                        setState(() => _replyIndex = realIndex);
-                                      },
-                                      child: MessageBubble(
-                                        message: msg,
-                                        currentUserName: _myName,
-                                        isGroup: true,
-                                        showSeenIndicator: false,
-                                        onReply: () => setState(
-                                          () => _replyIndex = realIndex,
+                                      onReply: () => _startReply(realIndex),
+                                      child: AnimatedContainer(
+                                        duration:
+                                            const Duration(milliseconds: 240),
+                                        color: _highlightedIndex == realIndex
+                                            ? (isDark
+                                                ? kPendingBubbleColor
+                                                    .withValues(alpha: 0.16)
+                                                : kPrimaryVariant
+                                                    .withValues(alpha: 0.1))
+                                            : Colors.transparent,
+                                        child: MessageBubble(
+                                          message: msg,
+                                          currentUserName: _myName,
+                                          isGroup: true,
+                                          showSeenIndicator: false,
+                                          onReply: () => _startReply(realIndex),
+                                          onTapQuoted: () =>
+                                              _jumpToQuotedMessage(
+                                            msg,
+                                            messages,
+                                          ),
+                                          onDeleteForEveryone: () =>
+                                              _deleteMessage(
+                                            msg['conversation_id'],
+                                          ),
+                                          onDeleteForMe: () =>
+                                              _deleteMessageForMe(
+                                            msg['conversation_id'],
+                                          ),
+                                          onSaveImage: (url) async {
+                                            await MediaService.instance
+                                                .saveImageToGallery(url);
+                                          },
                                         ),
-                                        onDeleteForEveryone: () =>
-                                            _deleteMessage(
-                                          msg['conversation_id'],
-                                        ),
-                                        onDeleteForMe: () =>
-                                            _deleteMessageForMe(
-                                          msg['conversation_id'],
-                                        ),
-                                        onSaveImage: (url) async {
-                                          await MediaService.instance
-                                              .saveImageToGallery(url);
-                                        },
                                       ),
                                     ),
                                   ],
@@ -958,6 +1026,7 @@ class _GroupChatPageState extends State<GroupChatPage>
                   right: 0,
                   child: ChatInputBar(
                     controller: _msgController,
+                    focusNode: _inputFocusNode,
                     hintText: 'Send across galaxy . . .',
                     onChanged: _onTypingChanged,
                     onSend: _handleSend,

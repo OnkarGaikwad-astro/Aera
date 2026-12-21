@@ -1,3 +1,4 @@
+import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -109,12 +110,21 @@ class _MessageTileState extends State<MessageTile>
                   child: Container(
                     padding: const EdgeInsets.all(7),
                     decoration: BoxDecoration(
-                      color: const Color.fromARGB(197, 0, 255, 255),
-                      borderRadius: BorderRadius.circular(20),
+                      color: Theme.of(context).brightness == Brightness.dark
+                          ? kPendingBubbleColor
+                          : kPrimaryVariant,
+                      shape: BoxShape.circle,
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: 0.2),
+                          blurRadius: 8,
+                          offset: const Offset(0, 2),
+                        ),
+                      ],
                     ),
                     child: const Icon(
                       Icons.reply_rounded,
-                      color: Colors.black,
+                      color: Colors.white,
                       size: 18,
                     ),
                   ),

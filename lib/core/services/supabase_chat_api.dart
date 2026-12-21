@@ -722,6 +722,7 @@ class SupabaseChatApi {
           'body': previewMsg,
           'send_id': senderId,
           'chat_id': chatId,
+          'sender_name': senderName,
           'sender_pic': senderPic,
           if (imageUrl != null && imageUrl.isNotEmpty) 'image_url': imageUrl,
         }),
@@ -746,14 +747,12 @@ class SupabaseChatApi {
         headers: {'Content-Type': 'application/json'},
         body: jsonEncode({
           'topic': chatId,
-          'subtitle': imageUrl != null && imageUrl.isNotEmpty
-              ? '$senderName shared a photo'
-              : '$senderName sent a message',
           'title': grpName,
           'body': MessageParser.formatLastMessagePreview(msg),
           'send_id': chatId,
           'chat_id': chatId,
           'sender_id': senderId,
+          'sender_name': senderName,
           'sender_pic': senderPic,
           if (imageUrl != null && imageUrl.isNotEmpty) 'image_url': imageUrl,
         }),

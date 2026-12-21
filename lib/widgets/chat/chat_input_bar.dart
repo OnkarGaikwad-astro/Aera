@@ -266,8 +266,11 @@ class ChatComposeOverlay extends StatelessWidget {
 
     final quotedPreview = isReplyType
         ? MessageParser.parseReplyMessage(rawMsg).replyBody
-        : rawMsg;
-    final parsedImage = MessageParser.parseImageMessage(quotedPreview);
+        : rawMsg.replaceFirst(RegExp(r'^Aurex AI\s+'), '');
+    final parsedImage = MessageParser.parseImageMessage(
+      quotedPreview,
+      type: msg['type']?.toString(),
+    );
 
     return Align(
       alignment: Alignment.centerRight,
@@ -409,6 +412,7 @@ class ChatComposeOverlay extends StatelessWidget {
 
 class ChatInputBar extends StatelessWidget {
   final TextEditingController controller;
+  final FocusNode? focusNode;
   final String hintText;
   final bool showMediaAndMention;
   final ValueChanged<String> onChanged;
@@ -422,6 +426,7 @@ class ChatInputBar extends StatelessWidget {
     required this.hintText,
     required this.onChanged,
     required this.onSend,
+    this.focusNode,
     this.showMediaAndMention = true,
     this.onPickImage,
     this.onInsertMention,
@@ -441,6 +446,7 @@ class ChatInputBar extends StatelessWidget {
                   constraints: const BoxConstraints(minHeight: 48, maxHeight: 110),
                   child: TextField(
                     controller: controller,
+                    focusNode: focusNode,
                     onChanged: onChanged,
                     minLines: 1,
                     maxLines: 4,
