@@ -772,18 +772,20 @@ class MessageBubble extends StatelessWidget {
           ),
         );
       } else {
+        final baseSize = style.fontSize ?? 14.0;
         spans.add(
           WidgetSpan(
             alignment: PlaceholderAlignment.middle,
             child: Container(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 0.5),
               decoration: BoxDecoration(
                 color: const Color(0xFF0E2A5C).withValues(alpha: 0.12),
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(7),
               ),
               child: Text(
                 mention,
                 style: style.copyWith(
+                  fontSize: (baseSize - 1.5).clamp(10.0, baseSize),
                   color: const Color(0xFF0E2A5C),
                   fontWeight: FontWeight.w700,
                 ),
