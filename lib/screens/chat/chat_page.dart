@@ -64,6 +64,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   String? _lastSeen;
   final List<XFile> _selectedImages = [];
   final FocusNode _inputFocusNode = FocusNode();
+  bool _selectionMode = false;
+  final Set<String> _selectedIds = {};
   int? _replyIndex;
   int? _highlightedIndex;
   Timer? _highlightTimer;
@@ -339,6 +341,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
 
     if (imageFiles.isNotEmpty) {
+      final allPaths = imageFiles.map((f) => f.path).toList();
       for (int i = 0; i < imageFiles.length; i++) {
         await SyncQueueService.instance.enqueueDirectImage(
           chatId: _chatId,
@@ -346,6 +349,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           receiverId: widget.contactId,
           imagePath: imageFiles[i].path,
           caption: i == 0 ? text : '',
+          aiImagePaths: i == 0 && text.contains('@Aurex') ? allPaths : const [],
         );
       }
     } else if (replyIdx != null &&
@@ -355,9 +359,14 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       final senderName = (target['sender_name']?.toString() ?? '').isNotEmpty
           ? target['sender_name'].toString()
           : (target['sender_id']?.toString() ?? 'User');
+      final targetRaw = target['msg']?.toString() ?? '';
+      final quotedImg = MessageParser.parseImageMessage(
+        targetRaw,
+        type: target['type']?.toString(),
+      );
       final encoded = MessageParser.encodeReplyMessage(
         senderName: senderName,
-        originalMsg: target['msg']?.toString() ?? '',
+        originalMsg: targetRaw,
         replyText: text,
         replyToId: target['conversation_id']?.toString(),
       );
@@ -368,9 +377,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         msg: encoded,
         type: 'reply',
         aiPrompt: text.contains('@Aurex')
-            ? '{ ${MessageParser.extractDisplayPreview(target['msg']?.toString() ?? '')} } in the curly bracket all text is from another person and i was replying it so based on that text answer me following question dont give other information$text'
+            ? '{ ${MessageParser.extractDisplayPreview(targetRaw, type: target['type']?.toString())} } in the curly bracket all text is from another person and i was replying it so based on that text answer me following question dont give other information $text'
             : null,
         useContextSearch: _isVecEnabled,
+        imageUrls: quotedImg != null ? [quotedImg.imageUrl] : const [],
       );
     } else if (text.isNotEmpty) {
       await SyncQueueService.instance.enqueueDirectMessage(
@@ -476,6 +486,141 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
       chatId: _chatId,
       convoId: convoId,
     );
+  }
+
+  void _enterSelectionMode([dynamic initialConvoId]) {
+    HapticFeedback.mediumImpact();
+    setState(() {
+      _selectionMode = true;
+      _selectedIds.clear();
+      if (initialConvoId != null) {
+        _selectedIds.add(initialConvoId.toString());
+      }
+    });
+  }
+
+  void _exitSelectionMode() {
+    setState(() {
+      _selectionMode = false;
+      _selectedIds.clear();
+    });
+  }
+
+  void _toggleSelection(dynamic convoId) {
+    if (convoId == null) return;
+    final key = convoId.toString();
+    HapticFeedback.selectionClick();
+    setState(() {
+      if (!_selectedIds.add(key)) {
+        _selectedIds.remove(key);
+        if (_selectedIds.isEmpty) {
+          _selectionMode = false;
+        }
+      }
+    });
+  }
+
+  void _selectAllMessages(List<Map<String, dynamic>> messages) {
+    HapticFeedback.selectionClick();
+    setState(() {
+      _selectedIds
+        ..clear()
+        ..addAll(
+          messages
+              .map((m) => m['conversation_id'])
+              .where((id) => id != null)
+              .map((id) => id.toString()),
+        );
+    });
+  }
+
+  Future<void> _confirmDeleteSelected(
+    List<Map<String, dynamic>> messages,
+  ) async {
+    if (_selectedIds.isEmpty) return;
+    final selectedMsgs = messages
+        .where(
+          (m) =>
+              m['conversation_id'] != null &&
+              _selectedIds.contains(m['conversation_id'].toString()),
+        )
+        .toList();
+    if (selectedMsgs.isEmpty) return;
+
+    final allSentByMe = selectedMsgs.every((m) => m['user_sent'] == 'yes');
+    final c = AppThemeColors.of(context);
+    final count = selectedMsgs.length;
+
+    final action = await showDialog<String>(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        backgroundColor: c.surface,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(18),
+          side: BorderSide(color: c.border),
+        ),
+        title: Text(
+          'Delete $count ${count == 1 ? 'message' : 'messages'}?',
+          style: GoogleFonts.josefinSans(
+            fontWeight: FontWeight.w600,
+            color: c.textPrimary,
+          ),
+        ),
+        content: Text(
+          allSentByMe
+              ? 'Choose whether to remove them only for you or for everyone.'
+              : 'Selected messages will be removed from your view.',
+          style: GoogleFonts.josefinSans(color: c.textSecondary, fontSize: 14),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'cancel'),
+            child: Text(
+              'Cancel',
+              style: GoogleFonts.josefinSans(color: c.textSecondary),
+            ),
+          ),
+          TextButton(
+            onPressed: () => Navigator.pop(ctx, 'me'),
+            child: Text(
+              'Delete for me',
+              style: GoogleFonts.josefinSans(
+                color: c.isDark ? kPendingBubbleColor : kPrimaryVariant,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+          if (allSentByMe)
+            TextButton(
+              onPressed: () => Navigator.pop(ctx, 'everyone'),
+              child: Text(
+                'Delete for everyone',
+                style: GoogleFonts.josefinSans(
+                  color: const Color(0xFFD96B6B),
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+        ],
+      ),
+    );
+
+    if (action != 'me' && action != 'everyone') return;
+    HapticFeedback.heavyImpact();
+    final idsToDelete = selectedMsgs.map((m) => m['conversation_id']).toList();
+    _exitSelectionMode();
+
+    if (action == 'everyone') {
+      await SyncQueueService.instance.enqueueBatchDeleteMessages(
+        chatId: _chatId,
+        convoIds: idsToDelete,
+      );
+    } else {
+      await SyncQueueService.instance.enqueueBatchDeleteMessagesForMe(
+        chatId: _chatId,
+        convoIds: idsToDelete,
+      );
+    }
   }
 
   bool _isMessageSeenByOther(Map<String, dynamic> msg) {
@@ -591,11 +736,56 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     final c = AppThemeColors.of(context);
     final isDark = c.isDark;
 
-    return GestureDetector(
-      onTap: () => FocusScope.of(context).unfocus(),
-      child: Scaffold(
-        resizeToAvoidBottomInset: true,
-        appBar: AppBar(
+    return PopScope(
+      canPop: !_selectionMode,
+      onPopInvokedWithResult: (didPop, _) {
+        if (!didPop && _selectionMode) {
+          _exitSelectionMode();
+        }
+      },
+      child: GestureDetector(
+        onTap: () => FocusScope.of(context).unfocus(),
+        child: Scaffold(
+          resizeToAvoidBottomInset: true,
+          appBar: _selectionMode
+              ? AppBar(
+                  leading: IconButton(
+                    onPressed: _exitSelectionMode,
+                    icon: const Icon(Icons.close_rounded, size: 22),
+                  ),
+                  backgroundColor: isDark ? kSentMessage : kTextHint,
+                  foregroundColor: Colors.white,
+                  elevation: 0,
+                  scrolledUnderElevation: 0,
+                  bottom: appBarDivider(context),
+                  title: Text(
+                    '${_selectedIds.length} selected',
+                    style: GoogleFonts.josefinSans(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      color: Colors.white,
+                    ),
+                  ),
+                  actions: [
+                    IconButton(
+                      tooltip: 'Select all',
+                      onPressed: () => _selectAllMessages(
+                        AppState.instance.getChatMessages(_chatId),
+                      ),
+                      icon: const Icon(Icons.select_all_rounded, size: 22),
+                    ),
+                    IconButton(
+                      tooltip: 'Delete selected',
+                      onPressed: _selectedIds.isEmpty
+                          ? null
+                          : () => _confirmDeleteSelected(
+                                AppState.instance.getChatMessages(_chatId),
+                              ),
+                      icon: const Icon(Icons.delete_outline_rounded, size: 22),
+                    ),
+                  ],
+                )
+              : AppBar(
           leading: IconButton(
             onPressed: () {
               HapticFeedback.selectionClick();
@@ -734,6 +924,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           ContactInfoPage(contactId: widget.contactId),
                     ),
                   );
+                } else if (value == 'select') {
+                  _enterSelectionMode();
                 } else if (value == 'vec') {
                   setState(() => _isVecEnabled = !_isVecEnabled);
                 } else if (value == 'sync') {
@@ -778,6 +970,26 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       const SizedBox(width: 10),
                       Text(
                         'Sync Messages',
+                        style: GoogleFonts.josefinSans(
+                          color: c.textPrimary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'select',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.checklist_rounded,
+                        size: 18,
+                        color: c.textPrimary,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Select Messages',
                         style: GoogleFonts.josefinSans(
                           color: c.textPrimary,
                           fontWeight: FontWeight.w500,
@@ -945,6 +1157,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                     MessageTile(
                                       message: msg,
                                       realIndex: realIndex,
+                                      enabled: !_selectionMode,
                                       onReply: () => _startReply(realIndex),
                                       child: AnimatedContainer(
                                         duration:
@@ -960,6 +1173,19 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                           message: msg,
                                           currentUserName: _myName,
                                           isSeen: _isMessageSeenByOther(msg),
+                                          selectionMode: _selectionMode,
+                                          isSelected: msg['conversation_id'] !=
+                                                  null &&
+                                              _selectedIds.contains(
+                                                msg['conversation_id']
+                                                    .toString(),
+                                              ),
+                                          onToggleSelect: () => _toggleSelection(
+                                            msg['conversation_id'],
+                                          ),
+                                          onSelect: () => _enterSelectionMode(
+                                            msg['conversation_id'],
+                                          ),
                                           onReply: () => _startReply(realIndex),
                                           onTapQuoted: () =>
                                               _jumpToQuotedMessage(
@@ -1081,6 +1307,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             );
           },
         ),
+      ),
       ),
     );
   }

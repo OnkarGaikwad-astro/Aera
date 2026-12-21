@@ -8,6 +8,7 @@ class MessageTile extends StatefulWidget {
   final int realIndex;
   final Widget child;
   final VoidCallback onReply;
+  final bool enabled;
 
   const MessageTile({
     super.key,
@@ -15,6 +16,7 @@ class MessageTile extends StatefulWidget {
     required this.realIndex,
     required this.child,
     required this.onReply,
+    this.enabled = true,
   });
 
   @override
@@ -67,11 +69,14 @@ class _MessageTileState extends State<MessageTile>
     if (!_triggered && _dragExtent >= _triggerThreshold) {
       _triggered = true;
       HapticFeedback.heavyImpact();
+    } else if (_triggered && _dragExtent < _triggerThreshold) {
+      _triggered = false;
+      HapticFeedback.selectionClick();
     }
   }
 
   void _onHorizontalDragEnd() {
-    if (_triggered) {
+    if (_triggered && _dragExtent >= _triggerThreshold) {
       widget.onReply();
     }
     _triggered = false;
@@ -88,15 +93,18 @@ class _MessageTileState extends State<MessageTile>
 
     return GestureDetector(
       behavior: HitTestBehavior.translucent,
-      onHorizontalDragUpdate: AppState.instance.swipeToReplyEnabled.value
-          ? _onHorizontalDragUpdate
-          : null,
-      onHorizontalDragEnd: AppState.instance.swipeToReplyEnabled.value
-          ? (_) => _onHorizontalDragEnd()
-          : null,
-      onHorizontalDragCancel: AppState.instance.swipeToReplyEnabled.value
-          ? _onHorizontalDragEnd
-          : null,
+      onHorizontalDragUpdate:
+          widget.enabled && AppState.instance.swipeToReplyEnabled.value
+              ? _onHorizontalDragUpdate
+              : null,
+      onHorizontalDragEnd:
+          widget.enabled && AppState.instance.swipeToReplyEnabled.value
+              ? (_) => _onHorizontalDragEnd()
+              : null,
+      onHorizontalDragCancel:
+          widget.enabled && AppState.instance.swipeToReplyEnabled.value
+              ? _onHorizontalDragEnd
+              : null,
       child: Stack(
         alignment: Alignment.centerLeft,
         children: [
@@ -107,26 +115,27 @@ class _MessageTileState extends State<MessageTile>
                 opacity: progress,
                 child: Transform.scale(
                   scale: 0.6 + (0.4 * progress),
-                  child: Container(
-                    padding: const EdgeInsets.all(7),
-                    decoration: BoxDecoration(
-                      color: Theme.of(context).brightness == Brightness.dark
-                          ? kPendingBubbleColor
-                          : kPrimaryVariant,
-                      shape: BoxShape.circle,
-                      boxShadow: [
-                        BoxShadow(
-                          color: Colors.black.withValues(alpha: 0.2),
-                          blurRadius: 8,
-                          offset: const Offset(0, 2),
+                  child: Builder(
+                    builder: (context) {
+                      final isDark =
+                          Theme.of(context).brightness == Brightness.dark;
+                      return Container(
+                        padding: const EdgeInsets.all(7),
+                        decoration: BoxDecoration(
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.12)
+                              : Colors.black.withValues(alpha: 0.08),
+                          shape: BoxShape.circle,
                         ),
-                      ],
-                    ),
-                    child: const Icon(
-                      Icons.reply_rounded,
-                      color: Colors.white,
-                      size: 18,
-                    ),
+                        child: Icon(
+                          Icons.reply_rounded,
+                          color: isDark
+                              ? kTextPrimary
+                              : const Color(0xFF101C36),
+                          size: 18,
+                        ),
+                      );
+                    },
                   ),
                 ),
               ),

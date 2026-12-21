@@ -2,7 +2,6 @@ import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/media_service.dart';
-import 'package:aera/core/services/notification_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
 import 'package:aera/screens/auth/login_page.dart';
@@ -484,6 +483,176 @@ class _SettingsPageState extends State<SettingsPage> {
     );
   }
 
+  void _showMutedChatsSheet() {
+    HapticFeedback.selectionClick();
+    final c = AppThemeColors.of(context);
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: c.isDark ? kSurface : Colors.white,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 20),
+          child: ValueListenableBuilder<Set<String>>(
+            valueListenable: AppState.instance.mutedChatIds,
+            builder: (_, muted, _) {
+              final list = muted.toList();
+              return Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 36,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: c.textSecondary.withValues(alpha: 0.3),
+                        borderRadius: BorderRadius.circular(2),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  Text(
+                    'Muted Chats',
+                    style: GoogleFonts.josefinSans(
+                      fontSize: 18,
+                      fontWeight: FontWeight.w600,
+                      color: c.textPrimary,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    list.isEmpty
+                        ? 'No muted conversations. Long-press any chat on Home to mute it.'
+                        : '${list.length} muted conversation${list.length == 1 ? '' : 's'}',
+                    style: GoogleFonts.josefinSans(
+                      fontSize: 13,
+                      color: c.textSecondary,
+                    ),
+                  ),
+                  if (list.isNotEmpty) ...[
+                    const SizedBox(height: 12),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxHeight: 280),
+                      child: ListView.separated(
+                        shrinkWrap: true,
+                        itemCount: list.length,
+                        separatorBuilder: (_, _) => const SizedBox(height: 6),
+                        itemBuilder: (_, i) {
+                          final chatId = list[i];
+                          final contact =
+                              AppState.instance.findContactByChatId(chatId);
+                          final label = (contact?['name'] as String?)?.trim() ??
+                              (contact?['group_name'] as String?)?.trim() ??
+                              'Chat';
+                          return ListTile(
+                            contentPadding: EdgeInsets.zero,
+                            leading: UserAvatar(
+                              imageUrl: contact?['photo_url'] as String? ?? '',
+                              size: 40,
+                              borderRadius: 12,
+                            ),
+                            title: Text(
+                              label,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: GoogleFonts.josefinSans(
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
+                                color: c.textPrimary,
+                              ),
+                            ),
+                            trailing: TextButton(
+                              onPressed: () {
+                                HapticFeedback.lightImpact();
+                                AppState.instance.toggleMuteChat(chatId);
+                              },
+                              child: const Text('Unmute'),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ],
+              );
+            },
+          ),
+        ),
+      ),
+    );
+  }
+
+  void _showPrivacyTermsSheet() {
+    HapticFeedback.selectionClick();
+    final c = AppThemeColors.of(context);
+    showModalBottomSheet(
+      context: context,
+      backgroundColor: c.isDark ? kSurface : Colors.white,
+      isScrollControlled: true,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(22, 16, 22, 24),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 36,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: c.textSecondary.withValues(alpha: 0.3),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                'Privacy & Terms',
+                style: GoogleFonts.josefinSans(
+                  fontSize: 18,
+                  fontWeight: FontWeight.w600,
+                  color: c.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                '• Your messages, media, and contacts are synced securely through your Aera account and cached locally on this device for offline access.\n\n'
+                '• Presence, read receipts, and typing indicators respect the toggles you set in Privacy.\n\n'
+                '• When you invoke @Aurex, only the prompt, conversation context, and any attached or replied images are sent to Aurex AI to generate a reply.',
+                style: GoogleFonts.josefinSans(
+                  fontSize: 13.5,
+                  height: 1.45,
+                  color: c.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 16),
+              SizedBox(
+                width: double.infinity,
+                child: FilledButton(
+                  onPressed: () => Navigator.pop(ctx),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: kPrimaryVariant,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                  ),
+                  child: const Text('Got it'),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = AppThemeColors.of(context);
@@ -773,6 +942,18 @@ class _SettingsPageState extends State<SettingsPage> {
                   onChanged: AppState.instance.setTypingIndicatorsEnabled,
                 ),
               ),
+              const _GroupDivider(),
+              ValueListenableBuilder<Set<String>>(
+                valueListenable: AppState.instance.mutedChatIds,
+                builder: (_, muted, _) => _TapSettingTile(
+                  icon: Icons.notifications_off_outlined,
+                  title: 'Muted Chats',
+                  subtitle: muted.isEmpty
+                      ? 'No muted conversations'
+                      : '${muted.length} muted conversation${muted.length == 1 ? '' : 's'}',
+                  onTap: _showMutedChatsSheet,
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 18),
@@ -800,18 +981,6 @@ class _SettingsPageState extends State<SettingsPage> {
                   onChanged: AppState.instance.setNotificationPreviewsEnabled,
                 ),
               ),
-              if (!kIsWeb) ...[
-                const _GroupDivider(),
-                _TapSettingTile(
-                  icon: Icons.notifications_none_rounded,
-                  title: 'Test Notification',
-                  subtitle: 'Preview how Aera notifications look',
-                  onTap: () async {
-                    HapticFeedback.selectionClick();
-                    await NotificationService.instance.sendTestNotification();
-                  },
-                ),
-              ],
               const _GroupDivider(),
               _TapSettingTile(
                 icon: Icons.tune_rounded,
@@ -872,6 +1041,13 @@ class _SettingsPageState extends State<SettingsPage> {
           _SettingsGroup(
             title: 'Account & Info',
             children: [
+              _TapSettingTile(
+                icon: Icons.shield_outlined,
+                title: 'Privacy & Terms',
+                subtitle: 'Data handling and Aurex AI usage',
+                onTap: _showPrivacyTermsSheet,
+              ),
+              const _GroupDivider(),
               _TapSettingTile(
                 icon: Icons.info_outline_rounded,
                 title: 'About Aera',

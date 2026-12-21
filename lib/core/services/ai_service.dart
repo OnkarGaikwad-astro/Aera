@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:aera/core/services/app_state.dart';
+import 'package:aera/core/services/chat_image_cache_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
@@ -18,6 +19,7 @@ class AiService {
     String? chatId,
     bool useContextSearch = false,
     List<String> imagePaths = const [],
+    List<String> imageUrls = const [],
   }) async {
     if (AppState.instance.apiKeys.value.isEmpty) {
       await chatApi.fetchApiKeys();
@@ -47,6 +49,36 @@ class AiService {
         final bytes = await XFile(path).readAsBytes();
         if (bytes.isEmpty) continue;
         final lower = path.toLowerCase();
+        final mimeType = lower.endsWith('.png')
+            ? 'image/png'
+            : lower.endsWith('.webp')
+                ? 'image/webp'
+                : lower.endsWith('.gif')
+                    ? 'image/gif'
+                    : 'image/jpeg';
+        parts.add({
+          'inline_data': {
+            'mime_type': mimeType,
+            'data': base64Encode(bytes),
+          },
+        });
+      } catch (_) {}
+    }
+
+    for (final url in imageUrls) {
+      if (!url.startsWith('http')) continue;
+      try {
+        var bytes = ChatImageCacheService.instance.getCachedBytes(url);
+        if (bytes == null || bytes.isEmpty) {
+          final res = await http
+              .get(Uri.parse(url))
+              .timeout(const Duration(seconds: 10));
+          if (res.statusCode == 200 && res.bodyBytes.isNotEmpty) {
+            bytes = res.bodyBytes;
+          }
+        }
+        if (bytes == null || bytes.isEmpty) continue;
+        final lower = url.toLowerCase();
         final mimeType = lower.endsWith('.png')
             ? 'image/png'
             : lower.endsWith('.webp')

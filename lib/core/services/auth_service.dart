@@ -1,4 +1,5 @@
 import 'package:aera/core/constants/app_constants.dart';
+import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -38,6 +39,7 @@ class AuthService {
   }
 
   Future<void> signOut() async {
+    await chatApi.removeCurrentDeviceFcmToken();
     try {
       await _googleSignIn.signOut();
     } catch (_) {}

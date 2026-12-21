@@ -23,6 +23,10 @@ class MessageBubble extends StatelessWidget {
   final bool highlightAurexBubble;
   final VoidCallback onReply;
   final VoidCallback? onTapQuoted;
+  final VoidCallback? onSelect;
+  final bool selectionMode;
+  final bool isSelected;
+  final VoidCallback? onToggleSelect;
   final VoidCallback? onDeleteForEveryone;
   final VoidCallback? onDeleteForMe;
   final Future<void> Function(String imageUrl)? onSaveImage;
@@ -40,6 +44,10 @@ class MessageBubble extends StatelessWidget {
     this.canSaveImage = true,
     this.highlightAurexBubble = true,
     this.onTapQuoted,
+    this.onSelect,
+    this.selectionMode = false,
+    this.isSelected = false,
+    this.onToggleSelect,
     this.onDeleteForEveryone,
     this.onDeleteForMe,
     this.onSaveImage,
@@ -52,7 +60,7 @@ class MessageBubble extends StatelessWidget {
     final String rawMsg = message['msg']?.toString() ?? '';
 
     if (type == 'temp') {
-      return _buildOptimisticBubble(rawMsg);
+      return _buildOptimisticBubble(context, rawMsg);
     }
 
     final parsedImage =
@@ -63,6 +71,51 @@ class MessageBubble extends StatelessWidget {
         type == 'reply' ? MessageParser.parseReplyMessage(rawMsg) : null;
 
     final timeStr = MessageParser.formatTime(message['timestamp']);
+
+    if (selectionMode) {
+      final c = AppThemeColors.of(context);
+      final accent = c.isDark ? kPendingBubbleColor : kPrimaryVariant;
+      final hasId = message['conversation_id'] != null;
+
+      return GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: hasId ? onToggleSelect : null,
+        child: AnimatedContainer(
+          duration: const Duration(milliseconds: 160),
+          color: isSelected
+              ? accent.withValues(alpha: c.isDark ? 0.14 : 0.08)
+              : Colors.transparent,
+          child: Row(
+            crossAxisAlignment: CrossAxisAlignment.center,
+            children: [
+              Padding(
+                padding: const EdgeInsets.only(left: 12, bottom: 10),
+                child: Icon(
+                  isSelected
+                      ? Icons.check_circle_rounded
+                      : Icons.radio_button_unchecked_rounded,
+                  size: 20,
+                  color: hasId
+                      ? (isSelected ? accent : c.textSecondary)
+                      : c.textSecondary.withValues(alpha: 0.35),
+                ),
+              ),
+              Expanded(
+                child: IgnorePointer(
+                  child: _buildBubbleContainer(
+                    context,
+                    isSentByMe: isSentByMe,
+                    parsedImage: parsedImage,
+                    parsedReply: parsedReply,
+                    rawMsg: rawMsg,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
 
     return _TapRevealBubble(
       isSentByMe: isSentByMe,
@@ -87,7 +140,7 @@ class MessageBubble extends StatelessWidget {
     );
   }
 
-  Widget _buildOptimisticBubble(String rawMsg) {
+  Widget _buildOptimisticBubble(BuildContext context, String rawMsg) {
     final localImagePath = message['local_image_path']?.toString();
     if (localImagePath != null && localImagePath.isNotEmpty) {
       final caption = message['caption']?.toString().trim() ?? '';
@@ -125,8 +178,8 @@ class MessageBubble extends StatelessWidget {
                 ),
                 if (caption.isNotEmpty)
                   Padding(
-                    padding: const EdgeInsets.only(left: 6, top: 2, right: 6),
-                    child: Text(
+                    padding: const EdgeInsets.fromLTRB(10, 4, 10, 2),
+                    child: _buildHighlightedText(
                       caption,
                       style: GoogleFonts.josefinSans(color: Colors.black),
                     ),
@@ -162,14 +215,14 @@ class MessageBubble extends StatelessWidget {
             constraints: const BoxConstraints(maxWidth: 275),
             decoration: const BoxDecoration(
               borderRadius: BorderRadius.only(
-                bottomLeft: Radius.circular(16),
-                topLeft: Radius.circular(16),
-                bottomRight: Radius.circular(16),
-                topRight: Radius.circular(4),
+                bottomLeft: Radius.circular(15),
+                topLeft: Radius.circular(15),
+                bottomRight: Radius.circular(15),
+                topRight: Radius.zero,
               ),
               color: kSentBubbleColor,
             ),
-            padding: const EdgeInsets.all(6),
+            padding: const EdgeInsets.all(5),
             child: IntrinsicWidth(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -182,7 +235,7 @@ class MessageBubble extends StatelessWidget {
                         : parsed.senderName,
                     quotedBody: parsed.quotedBody,
                     accentColor: kPendingBubbleColor,
-                    context: null,
+                    context: context,
                   ),
                   Padding(
                     padding: const EdgeInsets.fromLTRB(6, 6, 6, 2),
@@ -191,7 +244,7 @@ class MessageBubble extends StatelessWidget {
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Flexible(
-                          child: Text(
+                          child: _buildHighlightedText(
                             parsed.replyBody,
                             style: GoogleFonts.josefinSans(
                               color: Colors.black,
@@ -237,7 +290,7 @@ class MessageBubble extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: [
               Flexible(
-                child: Text(
+                child: _buildHighlightedText(
                   rawMsg,
                   style: GoogleFonts.josefinSans(color: Colors.black),
                 ),
@@ -306,20 +359,20 @@ class MessageBubble extends StatelessWidget {
             decoration: BoxDecoration(
               borderRadius: isSentByMe
                   ? const BorderRadius.only(
-                      bottomLeft: Radius.circular(16),
-                      topLeft: Radius.circular(16),
-                      bottomRight: Radius.circular(16),
-                      topRight: Radius.circular(4),
+                      bottomLeft: Radius.circular(15),
+                      topLeft: Radius.circular(15),
+                      bottomRight: Radius.circular(15),
+                      topRight: Radius.zero,
                     )
                   : const BorderRadius.only(
-                      bottomLeft: Radius.circular(16),
-                      bottomRight: Radius.circular(16),
-                      topRight: Radius.circular(16),
-                      topLeft: Radius.circular(4),
+                      bottomLeft: Radius.circular(15),
+                      bottomRight: Radius.circular(15),
+                      topRight: Radius.circular(15),
+                      topLeft: Radius.zero,
                     ),
               color: bubbleColor,
             ),
-            padding: const EdgeInsets.all(6),
+            padding: const EdgeInsets.all(5),
             child: IntrinsicWidth(
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -344,7 +397,7 @@ class MessageBubble extends StatelessWidget {
                     child: ConstrainedBox(
                       constraints: const BoxConstraints(maxHeight: 150),
                       child: SingleChildScrollView(
-                        child: Text(
+                        child: _buildHighlightedText(
                           parsedReply.replyBody,
                           style: GoogleFonts.josefinSans(
                             color: Colors.black,
@@ -441,8 +494,8 @@ class MessageBubble extends StatelessWidget {
               if (parsedImage.caption.isNotEmpty &&
                   !parsedImage.caption.contains('https'))
                 Padding(
-                  padding: const EdgeInsets.only(left: 6, top: 2, right: 4),
-                  child: Text(
+                  padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
+                  child: _buildHighlightedText(
                     parsedImage.caption,
                     style: GoogleFonts.josefinSans(color: Colors.black),
                   ),
@@ -494,7 +547,7 @@ class MessageBubble extends StatelessWidget {
                 isSentByMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
             children: [
               if (showGroupSender) _buildGroupSenderHeader(senderPic, headerName),
-              Text(
+              _buildHighlightedText(
                 displayMsg,
                 style: GoogleFonts.josefinSans(color: Colors.black),
               ),
@@ -572,81 +625,183 @@ class MessageBubble extends StatelessWidget {
     required BuildContext? context,
   }) {
     final quotedImg = MessageParser.parseImageMessage(quotedBody);
-    final c = context != null ? AppThemeColors.of(context) : null;
-    final bgColor = c == null
-        ? kSurface.withValues(alpha: 0.9)
-        : (c.isDark
-            ? kSurface.withValues(alpha: 0.85)
-            : Colors.white.withValues(alpha: 0.88));
-    final bodyColor = c == null
-        ? kTextPrimary.withValues(alpha: 0.92)
-        : c.textPrimary.withValues(alpha: 0.92);
-    final resolvedAccent =
-        c == null ? accentColor : (c.isDark ? kPendingBubbleColor : kPrimaryVariant);
+    final tintBg = Colors.black.withValues(alpha: 0.08);
+    final barColor = Colors.black.withValues(alpha: 0.35);
+    final senderColor = Colors.black.withValues(alpha: 0.8);
+    final bodyColor = Colors.black.withValues(alpha: 0.68);
 
     return ClipRRect(
-      borderRadius: BorderRadius.circular(11),
+      borderRadius: BorderRadius.circular(10),
       child: Container(
         width: double.infinity,
         decoration: BoxDecoration(
-          color: bgColor,
-          border: Border(left: BorderSide(color: resolvedAccent, width: 3.5)),
+          color: tintBg,
+          border: Border(left: BorderSide(color: barColor, width: 3)),
         ),
-        constraints: const BoxConstraints(maxHeight: 96),
         padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 7),
-        child: SingleChildScrollView(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                mainAxisSize: MainAxisSize.min,
+        child: quotedImg != null
+            ? Row(
                 children: [
-                  Icon(Icons.reply_rounded, size: 12, color: resolvedAccent),
-                  const SizedBox(width: 4),
-                  Flexible(
-                    child: Text(
-                      sender,
-                      overflow: TextOverflow.ellipsis,
-                      style: GoogleFonts.exo2(
-                        fontSize: 12,
-                        color: resolvedAccent,
-                        fontWeight: FontWeight.w600,
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          sender,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: GoogleFonts.exo2(
+                            fontSize: 11.5,
+                            color: senderColor,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.photo_outlined,
+                              size: 13,
+                              color: bodyColor,
+                            ),
+                            const SizedBox(width: 4),
+                            Text(
+                              'Photo',
+                              style: GoogleFonts.josefinSans(
+                                fontSize: 12.5,
+                                color: bodyColor,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  GestureDetector(
+                    onTap: context == null
+                        ? null
+                        : () {
+                            HapticFeedback.selectionClick();
+                            showFullScreenImageDialog(
+                              context,
+                              quotedImg.imageUrl,
+                            );
+                          },
+                    child: ClipRRect(
+                      borderRadius: BorderRadius.circular(7),
+                      child: CachedChatImage(
+                        imageUrl: quotedImg.imageUrl,
+                        width: 40,
+                        height: 40,
+                        fit: BoxFit.cover,
                       ),
                     ),
                   ),
                 ],
-              ),
-              const SizedBox(height: 3),
-              if (quotedImg != null && context != null)
-                GestureDetector(
-                  onTap: () {
-                    HapticFeedback.selectionClick();
-                    showFullScreenImageDialog(context, quotedImg.imageUrl);
-                  },
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(8),
-                    child: CachedChatImage(
-                      imageUrl: quotedImg.imageUrl,
-                      height: 54,
-                      fit: BoxFit.cover,
+              )
+            : Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Text(
+                    sender,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.exo2(
+                      fontSize: 11.5,
+                      color: senderColor,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                )
-              else
-                Text(
-                  quotedBody,
-                  maxLines: 3,
-                  overflow: TextOverflow.ellipsis,
-                  style: GoogleFonts.josefinSans(
-                    fontSize: 12.5,
-                    color: bodyColor,
+                  const SizedBox(height: 2),
+                  _buildHighlightedText(
+                    quotedBody,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.josefinSans(
+                      fontSize: 12.5,
+                      color: bodyColor,
+                      height: 1.25,
+                    ),
                   ),
-                ),
-            ],
-          ),
-        ),
+                ],
+              ),
       ),
+    );
+  }
+
+  static final RegExp _aurexMentionRegex = RegExp(
+    r'@aurex\b',
+    caseSensitive: false,
+  );
+
+  Widget _buildHighlightedText(
+    String text, {
+    required TextStyle style,
+    int? maxLines,
+    TextOverflow? overflow,
+  }) {
+    final matches = _aurexMentionRegex.allMatches(text).toList();
+    if (matches.isEmpty) {
+      return Text(
+        text,
+        style: style,
+        maxLines: maxLines,
+        overflow: overflow,
+      );
+    }
+
+    final spans = <InlineSpan>[];
+    var lastEnd = 0;
+    for (final m in matches) {
+      if (m.start > lastEnd) {
+        spans.add(TextSpan(text: text.substring(lastEnd, m.start)));
+      }
+      final mention = text.substring(m.start, m.end);
+      if (maxLines != null) {
+        spans.add(
+          TextSpan(
+            text: mention,
+            style: style.copyWith(
+              color: const Color(0xFF0E2A5C),
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        );
+      } else {
+        spans.add(
+          WidgetSpan(
+            alignment: PlaceholderAlignment.middle,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 1),
+              decoration: BoxDecoration(
+                color: const Color(0xFF0E2A5C).withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(8),
+              ),
+              child: Text(
+                mention,
+                style: style.copyWith(
+                  color: const Color(0xFF0E2A5C),
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+            ),
+          ),
+        );
+      }
+      lastEnd = m.end;
+    }
+    if (lastEnd < text.length) {
+      spans.add(TextSpan(text: text.substring(lastEnd)));
+    }
+
+    return Text.rich(
+      TextSpan(style: style, children: spans),
+      maxLines: maxLines,
+      overflow: overflow,
     );
   }
 
@@ -785,6 +940,14 @@ class MessageBubble extends StatelessWidget {
                           label: 'Save Image',
                           onTap: () => Navigator.pop(dialogContext, 'save_img'),
                         ),
+                      if (onSelect != null &&
+                          message['conversation_id'] != null)
+                        _MenuActionTile(
+                          icon: Icons.checklist_rounded,
+                          iconColor: c.textPrimary,
+                          label: 'Select',
+                          onTap: () => Navigator.pop(dialogContext, 'select'),
+                        ),
                       if (isGroup)
                         _MenuActionTile(
                           icon: Icons.info_outline_rounded,
@@ -850,6 +1013,8 @@ class MessageBubble extends StatelessWidget {
         onDeleteForMe?.call();
       } else if (value == 'reply') {
         onReply();
+      } else if (value == 'select') {
+        onSelect?.call();
       } else if (value == 'copy') {
         await Clipboard.setData(ClipboardData(text: textToCopy));
         if (context.mounted) {
@@ -1198,6 +1363,7 @@ class _TapRevealBubbleState extends State<_TapRevealBubble> {
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
         GestureDetector(
+          behavior: HitTestBehavior.opaque,
           onTap: _toggleTime,
           onLongPressStart: widget.onLongPressStart,
           child: widget.child,

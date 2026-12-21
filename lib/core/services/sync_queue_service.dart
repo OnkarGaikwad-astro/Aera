@@ -44,6 +44,7 @@ class SyncQueueService {
     required String type,
     String? aiPrompt,
     bool useContextSearch = false,
+    List<String> imageUrls = const [],
   }) async {
     final localId = 'local_${DateTime.now().microsecondsSinceEpoch}';
     AppState.instance.appendMessage(chatId, {
@@ -64,6 +65,7 @@ class SyncQueueService {
       'msg_type': type,
       'ai_prompt': aiPrompt,
       'use_context': useContextSearch,
+      if (imageUrls.isNotEmpty) 'ai_image_urls': imageUrls,
     });
 
     unawaited(flushQueue());
@@ -75,6 +77,7 @@ class SyncQueueService {
     required String receiverId,
     required String imagePath,
     required String caption,
+    List<String> aiImagePaths = const [],
   }) async {
     final localId = 'local_${DateTime.now().microsecondsSinceEpoch}';
     final previewMsg = caption.isNotEmpty ? '📷 $caption' : '📷 Image (queued)';
@@ -96,6 +99,7 @@ class SyncQueueService {
       'receiver': receiverId,
       'image_path': imagePath,
       'caption': caption,
+      if (aiImagePaths.isNotEmpty) 'ai_image_paths': aiImagePaths,
     });
 
     unawaited(flushQueue());
@@ -108,6 +112,7 @@ class SyncQueueService {
     required String msg,
     required String type,
     String? aiPrompt,
+    List<String> imageUrls = const [],
   }) async {
     final localId = 'local_${DateTime.now().microsecondsSinceEpoch}';
     AppState.instance.appendMessage(chatId, {
@@ -127,6 +132,7 @@ class SyncQueueService {
       'msg': msg,
       'msg_type': type,
       'ai_prompt': aiPrompt,
+      if (imageUrls.isNotEmpty) 'ai_image_urls': imageUrls,
     });
 
     unawaited(flushQueue());
@@ -138,6 +144,7 @@ class SyncQueueService {
     required String groupName,
     required String imagePath,
     required String caption,
+    List<String> aiImagePaths = const [],
   }) async {
     final localId = 'local_${DateTime.now().microsecondsSinceEpoch}';
     final previewMsg = caption.isNotEmpty ? '📷 $caption' : '📷 Image (queued)';
@@ -159,6 +166,7 @@ class SyncQueueService {
       'group_name': groupName,
       'image_path': imagePath,
       'caption': caption,
+      if (aiImagePaths.isNotEmpty) 'ai_image_paths': aiImagePaths,
     });
 
     unawaited(flushQueue());
@@ -171,6 +179,7 @@ class SyncQueueService {
     required String msg,
     required String type,
     required String aiPrompt,
+    List<String> imageUrls = const [],
   }) async {
     final localId = 'local_${DateTime.now().microsecondsSinceEpoch}';
     AppState.instance.appendMessage(chatId, {
@@ -190,6 +199,7 @@ class SyncQueueService {
       'msg': msg,
       'msg_type': type,
       'ai_prompt': aiPrompt,
+      if (imageUrls.isNotEmpty) 'ai_image_urls': imageUrls,
     });
 
     unawaited(flushQueue());
@@ -241,8 +251,8 @@ class SyncQueueService {
     required String chatId,
     required dynamic convoId,
   }) async {
-    AppState.instance.removeMessage(chatId, convoId);
     if (convoId == null) return;
+    AppState.instance.markPendingDeletes(chatId, [convoId]);
     final key = 'del_${DateTime.now().microsecondsSinceEpoch}';
     await _box.put(key, {
       'kind': 'delete_msg',
@@ -252,17 +262,49 @@ class SyncQueueService {
     unawaited(flushQueue());
   }
 
+  Future<void> enqueueBatchDeleteMessages({
+    required String chatId,
+    required List<dynamic> convoIds,
+  }) async {
+    final ids = convoIds.where((id) => id != null).toList();
+    if (ids.isEmpty) return;
+    AppState.instance.markPendingDeletes(chatId, ids);
+    final key = 'delb_${DateTime.now().microsecondsSinceEpoch}';
+    await _box.put(key, {
+      'kind': 'delete_msgs_batch',
+      'chat_id': chatId,
+      'convo_ids': ids,
+    });
+    unawaited(flushQueue());
+  }
+
   Future<void> enqueueDeleteMessageForMe({
     required String chatId,
     required dynamic convoId,
   }) async {
-    AppState.instance.removeMessage(chatId, convoId);
     if (convoId == null) return;
+    AppState.instance.markPendingDeletes(chatId, [convoId]);
     final key = 'delfm_${DateTime.now().microsecondsSinceEpoch}';
     await _box.put(key, {
       'kind': 'delete_msg_for_me',
       'chat_id': chatId,
       'convo_id': convoId,
+    });
+    unawaited(flushQueue());
+  }
+
+  Future<void> enqueueBatchDeleteMessagesForMe({
+    required String chatId,
+    required List<dynamic> convoIds,
+  }) async {
+    final ids = convoIds.where((id) => id != null).toList();
+    if (ids.isEmpty) return;
+    AppState.instance.markPendingDeletes(chatId, ids);
+    final key = 'delfmb_${DateTime.now().microsecondsSinceEpoch}';
+    await _box.put(key, {
+      'kind': 'delete_msgs_for_me_batch',
+      'chat_id': chatId,
+      'convo_ids': ids,
     });
     unawaited(flushQueue());
   }
@@ -382,11 +424,16 @@ class SyncQueueService {
           _refreshContactsQuietly();
           final aiPrompt = item['ai_prompt']?.toString();
           if (aiPrompt != null && aiPrompt.isNotEmpty) {
+            final aiImageUrls = (item['ai_image_urls'] as List?)
+                    ?.map((e) => e.toString())
+                    .toList() ??
+                const [];
             unawaited(_sendDirectAiReply(
               chatId: chatId,
               receiverId: item['receiver'].toString(),
               prompt: aiPrompt,
               useContext: item['use_context'] == true,
+              imageUrls: aiImageUrls,
             ));
           }
           return true;
@@ -411,12 +458,16 @@ class SyncQueueService {
           if (inserted == null) return false;
           _refreshContactsQuietly();
           if (caption.contains('@Aurex')) {
+            final extraPaths = (item['ai_image_paths'] as List?)
+                    ?.map((e) => e.toString())
+                    .toList() ??
+                const [];
             unawaited(_sendDirectAiReply(
               chatId: chatId,
               receiverId: item['receiver'].toString(),
               prompt: caption,
               useContext: false,
-              imagePaths: [file.path],
+              imagePaths: extraPaths.isNotEmpty ? extraPaths : [file.path],
             ));
           }
           return true;
@@ -435,10 +486,15 @@ class SyncQueueService {
           _refreshContactsQuietly();
           final aiPrompt = item['ai_prompt']?.toString();
           if (aiPrompt != null && aiPrompt.isNotEmpty) {
+            final aiImageUrls = (item['ai_image_urls'] as List?)
+                    ?.map((e) => e.toString())
+                    .toList() ??
+                const [];
             unawaited(_sendGroupAiReply(
               chatId: chatId,
               groupName: item['group_name'].toString(),
               prompt: aiPrompt,
+              imageUrls: aiImageUrls,
             ));
           }
           return true;
@@ -464,11 +520,15 @@ class SyncQueueService {
           if (inserted == null) return false;
           _refreshContactsQuietly();
           if (caption.contains('@Aurex')) {
+            final extraPaths = (item['ai_image_paths'] as List?)
+                    ?.map((e) => e.toString())
+                    .toList() ??
+                const [];
             unawaited(_sendGroupAiReply(
               chatId: chatId,
               groupName: item['group_name'].toString(),
               prompt: caption,
-              imagePaths: [file.path],
+              imagePaths: extraPaths.isNotEmpty ? extraPaths : [file.path],
             ));
           }
           return true;
@@ -483,8 +543,13 @@ class SyncQueueService {
             localId: localId,
           );
           if (inserted == null) return false;
+          final chatbotImgUrls = (item['ai_image_urls'] as List?)
+                  ?.map((e) => e.toString())
+                  .toList() ??
+              const [];
           final reply = await AiService.instance.generateReply(
             prompt: item['ai_prompt'].toString(),
+            imageUrls: chatbotImgUrls,
           );
           await chatApi.addMsgForChatbot(
             'chatbot',
@@ -542,6 +607,13 @@ class SyncQueueService {
             chatId,
             item['convo_id'],
           );
+          AppState.instance.clearPendingDeletes(chatId, [item['convo_id']]);
+          return true;
+
+        case 'delete_msgs_batch':
+          final batchIds = (item['convo_ids'] as List?) ?? const [];
+          await chatApi.deleteMessagesBatch(chatId, batchIds);
+          AppState.instance.clearPendingDeletes(chatId, batchIds);
           return true;
 
         case 'delete_msg_for_me':
@@ -549,6 +621,13 @@ class SyncQueueService {
             chatId,
             item['convo_id'],
           );
+          AppState.instance.clearPendingDeletes(chatId, [item['convo_id']]);
+          return true;
+
+        case 'delete_msgs_for_me_batch':
+          final batchIds = (item['convo_ids'] as List?) ?? const [];
+          await chatApi.deleteMsgsForUserBatch(chatId, batchIds);
+          AppState.instance.clearPendingDeletes(chatId, batchIds);
           return true;
 
         case 'clear_chat':
@@ -598,6 +677,7 @@ class SyncQueueService {
     required String prompt,
     required bool useContext,
     List<String> imagePaths = const [],
+    List<String> imageUrls = const [],
   }) async {
     unawaited(chatApi.setTypingStatus(chatId, true, userId: 'Aurex'));
     try {
@@ -606,6 +686,7 @@ class SyncQueueService {
         chatId: chatId,
         useContextSearch: useContext,
         imagePaths: imagePaths,
+        imageUrls: imageUrls,
       );
       await chatApi.addMessageFast(
         'Aurex AI',
@@ -625,12 +706,15 @@ class SyncQueueService {
     required String groupName,
     required String prompt,
     List<String> imagePaths = const [],
+    List<String> imageUrls = const [],
   }) async {
+    unawaited(chatApi.setTypingStatus(chatId, true, userId: 'Aurex'));
     try {
       final res = await AiService.instance.generateReply(
         prompt: prompt,
         chatId: chatId,
         imagePaths: imagePaths,
+        imageUrls: imageUrls,
       );
       await chatApi.addMessageGrp(
         'Aurex AI',
@@ -640,7 +724,10 @@ class SyncQueueService {
         'message',
         true,
       );
-    } catch (_) {}
+    } catch (_) {
+    } finally {
+      unawaited(chatApi.setTypingStatus(chatId, false, userId: 'Aurex'));
+    }
   }
 
   Future<void> _refreshContactsQuietly() async {

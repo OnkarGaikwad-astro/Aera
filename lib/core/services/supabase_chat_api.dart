@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math';
 
 import 'package:aera/core/constants/app_constants.dart';
 import 'package:aera/core/services/app_state.dart';
@@ -7,8 +8,8 @@ import 'package:aera/core/utils/message_parser.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
-import 'package:http/http.dart' as http;
 import 'package:intl/intl.dart';
+import 'package:shared_preferences/shared_preferences.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 final chatApi = SupabaseChatApi(
@@ -21,6 +22,56 @@ class SupabaseChatApi {
   SupabaseChatApi({required this.notificationServerUrl});
 
   SupabaseClient get _db => Supabase.instance.client;
+
+  static const _deviceIdPrefKey = 'aera_device_id';
+  String? _cachedDeviceId;
+
+  Future<String> _getOrCreateDeviceId() async {
+    if (_cachedDeviceId != null && _cachedDeviceId!.isNotEmpty) {
+      return _cachedDeviceId!;
+    }
+    final prefs = await SharedPreferences.getInstance();
+    var id = prefs.getString(_deviceIdPrefKey);
+    if (id == null || id.isEmpty) {
+      final rng = Random.secure();
+      final bytes = List<int>.generate(12, (_) => rng.nextInt(256));
+      final hex = bytes.map((b) => b.toRadixString(16).padLeft(2, '0')).join();
+      id = 'dev_${DateTime.now().millisecondsSinceEpoch}_$hex';
+      await prefs.setString(_deviceIdPrefKey, id);
+    }
+    _cachedDeviceId = id;
+    return id;
+  }
+
+  Future<void> _upsertDeviceFcmToken(String email, String fcmToken) async {
+    if (fcmToken.isEmpty) return;
+    try {
+      final deviceId = await _getOrCreateDeviceId();
+      await _db.from('user_fcm_tokens').upsert(
+        {
+          'user_id': email,
+          'device_id': deviceId,
+          'fcm_token': fcmToken,
+          'updated_at': DateTime.now().toUtc().toIso8601String(),
+        },
+        onConflict: 'user_id,device_id',
+      );
+    } catch (_) {}
+  }
+
+  Future<void> removeCurrentDeviceFcmToken() async {
+    if (kIsWeb) return;
+    final email = FirebaseAuth.instance.currentUser?.email;
+    if (email == null || email.isEmpty) return;
+    try {
+      final deviceId = await _getOrCreateDeviceId();
+      await _db
+          .from('user_fcm_tokens')
+          .delete()
+          .eq('user_id', email)
+          .eq('device_id', deviceId);
+    } catch (_) {}
+  }
 
   String _istNow() =>
       DateFormat('yyyy-MM-dd \n HH:mm:ss').format(DateTime.now());
@@ -70,6 +121,9 @@ class SupabaseChatApi {
       data['fcm_token'] = fcmToken ?? '';
       await _db.from('users').insert(data);
     }
+    if (fcmToken != null && fcmToken.isNotEmpty) {
+      await _upsertDeviceFcmToken(user.email!, fcmToken);
+    }
   }
 
   Future<void> saveFcmToken() async {
@@ -78,7 +132,7 @@ class SupabaseChatApi {
     if (user == null || user.email == null) return;
     try {
       final fcm = await FirebaseMessaging.instance.getToken();
-      if (fcm == null) return;
+      if (fcm == null || fcm.isEmpty) return;
       final existing = await _db
           .from('users')
           .select('user_id')
@@ -90,6 +144,7 @@ class SupabaseChatApi {
             .update({'fcm_token': fcm})
             .eq('user_id', user.email!);
       }
+      await _upsertDeviceFcmToken(user.email!, fcm);
     } catch (_) {}
   }
 
@@ -538,29 +593,6 @@ class SupabaseChatApi {
         .eq('chat_id', chatId);
 
     if (inserted != null) {
-      if (sender != receiver &&
-          receiver != 'Aurex AI' &&
-          receiver != 'chatbot' &&
-          sender != 'Aurex AI') {
-        final parsedImg = type != 'reply'
-            ? MessageParser.parseImageMessage(msg, type: type)
-            : null;
-        final notifBody = parsedImg != null
-            ? (parsedImg.caption.isNotEmpty
-                ? parsedImg.caption
-                : 'Sent a photo')
-            : lastMsgPreview;
-        unawaited(
-          _sendDirectNotification(
-            chatId: chatId,
-            senderId: sender,
-            receiverId: receiver,
-            senderName: name,
-            previewMsg: notifBody,
-            imageUrl: parsedImg?.imageUrl,
-          ),
-        );
-      }
       final mapped = mapMessageRow(inserted);
       AppState.instance.appendMessage(
         chatId,
@@ -662,25 +694,6 @@ class SupabaseChatApi {
         })
         .eq('chat_id', chatId);
 
-    final parsedGrpImg = type != 'reply'
-        ? MessageParser.parseImageMessage(msg, type: type)
-        : null;
-    final grpNotifBody = parsedGrpImg != null
-        ? (parsedGrpImg.caption.isNotEmpty
-            ? parsedGrpImg.caption
-            : 'Sent a photo')
-        : lastMsgPreview;
-    unawaited(
-      _sendGroupNotification(
-        chatId,
-        sender,
-        name,
-        grpName,
-        grpNotifBody,
-        imageUrl: parsedGrpImg?.imageUrl,
-      ),
-    );
-
     if (inserted != null) {
       final mapped = mapMessageRow(inserted);
       AppState.instance.appendMessage(
@@ -693,71 +706,30 @@ class SupabaseChatApi {
     return null;
   }
 
-  Future<void> _sendDirectNotification({
-    required String chatId,
-    required String senderId,
-    required String receiverId,
-    required String senderName,
-    required String previewMsg,
-    String? imageUrl,
-  }) async {
+  Future<List<String>> getUserTokens(String userId) async {
+    final tokens = <String>{};
     try {
-      final row = await _db
+      final rows = await _db
+          .from('user_fcm_tokens')
+          .select('fcm_token')
+          .eq('user_id', userId);
+      for (final row in rows) {
+        final t = row['fcm_token']?.toString().trim() ?? '';
+        if (t.isNotEmpty) tokens.add(t);
+      }
+    } catch (_) {}
+
+    try {
+      final userRow = await _db
           .from('users')
           .select('fcm_token')
-          .eq('user_id', receiverId)
+          .eq('user_id', userId)
           .maybeSingle();
-      final token = row?['fcm_token']?.toString() ?? '';
-      if (token.isEmpty) return;
-
-      final senderPic = FirebaseAuth.instance.currentUser?.photoURL ??
-          AppConstants.defaultAvatarUrl;
-
-      await http.post(
-        Uri.parse(notificationServerUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'token': token,
-          'title': senderName,
-          'body': previewMsg,
-          'send_id': senderId,
-          'chat_id': chatId,
-          'sender_name': senderName,
-          'sender_pic': senderPic,
-          if (imageUrl != null && imageUrl.isNotEmpty) 'image_url': imageUrl,
-        }),
-      );
+      final fallback = userRow?['fcm_token']?.toString().trim() ?? '';
+      if (fallback.isNotEmpty) tokens.add(fallback);
     } catch (_) {}
-  }
 
-  Future<void> _sendGroupNotification(
-    String chatId,
-    String senderId,
-    String senderName,
-    String grpName,
-    String msg, {
-    String? imageUrl,
-  }) async {
-    try {
-      final senderPic = FirebaseAuth.instance.currentUser?.photoURL ??
-          AppConstants.defaultAvatarUrl;
-
-      await http.post(
-        Uri.parse(notificationServerUrl),
-        headers: {'Content-Type': 'application/json'},
-        body: jsonEncode({
-          'topic': chatId,
-          'title': grpName,
-          'body': MessageParser.formatLastMessagePreview(msg),
-          'send_id': chatId,
-          'chat_id': chatId,
-          'sender_id': senderId,
-          'sender_name': senderName,
-          'sender_pic': senderPic,
-          if (imageUrl != null && imageUrl.isNotEmpty) 'image_url': imageUrl,
-        }),
-      );
-    } catch (_) {}
+    return tokens.toList();
   }
 
   Map<String, dynamic> mapMessageRow(
@@ -933,6 +905,20 @@ class SupabaseChatApi {
     AppState.instance.removeMessage(chatId, convoId);
   }
 
+  Future<void> deleteMessagesBatch(
+    String chatId,
+    List<dynamic> convoIds,
+  ) async {
+    final ids = convoIds.where((id) => id != null).toList();
+    if (ids.isEmpty) return;
+    await _db
+        .from('messages')
+        .delete()
+        .eq('chat_id', chatId)
+        .inFilter('conversation_id', ids);
+    AppState.instance.removeMessages(chatId, ids);
+  }
+
   Future<void> deleteMsgForUser(String chatId, dynamic convoId) async {
     final user = FirebaseAuth.instance.currentUser?.email;
     if (user == null || convoId == null) return;
@@ -954,6 +940,40 @@ class SupabaseChatApi {
         .eq('chat_id', chatId)
         .eq('conversation_id', convoId);
     AppState.instance.removeMessage(chatId, convoId);
+  }
+
+  Future<void> deleteMsgsForUserBatch(
+    String chatId,
+    List<dynamic> convoIds,
+  ) async {
+    final user = FirebaseAuth.instance.currentUser?.email;
+    final ids = convoIds.where((id) => id != null).toList();
+    if (user == null || ids.isEmpty) return;
+
+    final rows = await _db
+        .from('messages')
+        .select('conversation_id,members')
+        .eq('chat_id', chatId)
+        .inFilter('conversation_id', ids);
+
+    final futures = <Future<dynamic>>[];
+    for (final row in rows) {
+      final cid = row['conversation_id'];
+      final currentMembers = row['members'];
+      if (cid == null || currentMembers is! List) continue;
+      final updatedMembers = currentMembers.where((m) => m != user).toList();
+      futures.add(
+        _db
+            .from('messages')
+            .update({'members': updatedMembers})
+            .eq('chat_id', chatId)
+            .eq('conversation_id', cid),
+      );
+    }
+    if (futures.isNotEmpty) {
+      await Future.wait(futures);
+    }
+    AppState.instance.removeMessages(chatId, ids);
   }
 
   Future<void> clearChat(String chatId) async {

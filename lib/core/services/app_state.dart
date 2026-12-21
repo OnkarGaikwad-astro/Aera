@@ -30,6 +30,7 @@ class AppState {
   final ValueNotifier<Map<String, String>> typingChats =
       ValueNotifier<Map<String, String>>({});
   final Map<String, Timer> _typingExpiryTimers = {};
+  final Set<String> _pendingDeletedKeys = {};
 
   final ValueNotifier<bool> isDark = ValueNotifier<bool>(true);
   final ValueNotifier<bool> soundEnabled = ValueNotifier<bool>(true);
@@ -118,6 +119,52 @@ class AppState {
         }
       }
       allChats.value = {'chats': chats};
+    }
+    _loadPendingDeletesFromOutbox();
+  }
+
+  void _loadPendingDeletesFromOutbox() {
+    if (!Hive.isBoxOpen(AppConstants.hiveBoxOutbox)) return;
+    final outbox = Hive.box(AppConstants.hiveBoxOutbox);
+    for (final raw in outbox.values) {
+      if (raw is! Map) continue;
+      final kind = raw['kind']?.toString() ?? '';
+      final chatId = raw['chat_id']?.toString() ?? '';
+      if (chatId.isEmpty) continue;
+      if (kind == 'delete_msg' || kind == 'delete_msg_for_me') {
+        final cid = raw['convo_id'];
+        if (cid != null) _pendingDeletedKeys.add('$chatId::$cid');
+      } else if (kind == 'delete_msgs_batch' ||
+          kind == 'delete_msgs_for_me_batch') {
+        final ids = raw['convo_ids'];
+        if (ids is List) {
+          for (final cid in ids) {
+            if (cid != null) _pendingDeletedKeys.add('$chatId::$cid');
+          }
+        }
+      }
+    }
+  }
+
+  bool isPendingDelete(String chatId, dynamic convoId) {
+    if (convoId == null) return false;
+    return _pendingDeletedKeys.contains('$chatId::$convoId');
+  }
+
+  void markPendingDeletes(String chatId, List<dynamic> convoIds) {
+    for (final cid in convoIds) {
+      if (cid != null) {
+        _pendingDeletedKeys.add('$chatId::$cid');
+      }
+    }
+    removeMessages(chatId, convoIds);
+  }
+
+  void clearPendingDeletes(String chatId, List<dynamic> convoIds) {
+    for (final cid in convoIds) {
+      if (cid != null) {
+        _pendingDeletedKeys.remove('$chatId::$cid');
+      }
     }
   }
 
@@ -320,7 +367,7 @@ class AppState {
     final byConvoId = <dynamic, Map<String, dynamic>>{};
     for (final m in existingList) {
       final cid = m['conversation_id'];
-      if (cid != null) {
+      if (cid != null && !isPendingDelete(chatId, cid)) {
         byConvoId[cid] = m;
       }
     }
@@ -328,7 +375,7 @@ class AppState {
     // Server rows update/insert by conversation_id
     for (final m in incomingList) {
       final cid = m['conversation_id'];
-      if (cid != null) {
+      if (cid != null && !isPendingDelete(chatId, cid)) {
         byConvoId[cid] = m;
       }
     }
@@ -410,6 +457,9 @@ class AppState {
         <Map<String, dynamic>>[];
 
     final convoId = message['conversation_id'];
+    if (convoId != null && isPendingDelete(chatId, convoId)) {
+      return;
+    }
     if (convoId != null) {
       final dupIndex = messages.indexWhere(
         (m) => m['conversation_id'] == convoId,
@@ -485,6 +535,36 @@ class AppState {
     allChats.value = {'chats': currentChats};
     Hive.box(AppConstants.hiveBoxMessages).put(chatId, updatedChat);
     unawaited(ChatImageCacheService.instance.cacheMessageImage(message));
+  }
+
+  /// Removes multiple messages by [convoIds] from [chatId] in a single write.
+  void removeMessages(String chatId, List<dynamic> convoIds) {
+    if (convoIds.isEmpty) return;
+    final idSet =
+        convoIds.where((id) => id != null).map((e) => e.toString()).toSet();
+    if (idSet.isEmpty) return;
+
+    final currentChats = Map<String, dynamic>.from(
+      (allChats.value['chats'] as Map?) ?? {},
+    );
+    final existing = currentChats[chatId];
+    if (existing is! Map) return;
+
+    final messages = (existing['messages'] as List?)
+            ?.whereType<Map>()
+            .map((m) => Map<String, dynamic>.from(m))
+            .where((m) => !idSet.contains(m['conversation_id']?.toString()))
+            .toList() ??
+        <Map<String, dynamic>>[];
+
+    final updatedChat = {
+      'chat_id': chatId,
+      'message_count': messages.length,
+      'messages': messages,
+    };
+    currentChats[chatId] = updatedChat;
+    allChats.value = {'chats': currentChats};
+    Hive.box(AppConstants.hiveBoxMessages).put(chatId, updatedChat);
   }
 
   /// Removes a single message by [convoId] from [chatId] locally and in Hive.

@@ -273,134 +273,91 @@ class ChatComposeOverlay extends StatelessWidget {
     );
 
     return Align(
-      alignment: Alignment.centerRight,
+      alignment: Alignment.centerLeft,
       child: Padding(
-        padding: const EdgeInsets.only(bottom: 8, right: 12),
+        padding: const EdgeInsets.only(left: 14, right: 32, bottom: 7),
         child: Container(
-          constraints: const BoxConstraints(maxWidth: 276),
+          constraints: const BoxConstraints(maxWidth: 320, minWidth: 160),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(16),
             color: c.surface,
+            borderRadius: const BorderRadius.only(
+              topLeft: Radius.circular(16),
+              topRight: Radius.circular(16),
+              bottomRight: Radius.circular(16),
+              bottomLeft: Radius.circular(5),
+            ),
             border: Border.all(color: c.border),
-            boxShadow: [
-              BoxShadow(
-                color: Colors.black.withValues(alpha: c.isDark ? 0.28 : 0.08),
-                blurRadius: 12,
-                offset: const Offset(0, 4),
-              ),
-            ],
           ),
-          padding: const EdgeInsets.all(5),
+          padding: const EdgeInsets.fromLTRB(12, 9, 10, 9),
           child: IntrinsicWidth(
-            child: Column(
+            child: Row(
               mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                Stack(
-                  children: [
-                    Container(
-                      padding: const EdgeInsets.only(
-                        left: 9,
-                        top: 7,
-                        bottom: 7,
-                        right: 30,
-                      ),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(11),
-                        color: c.inputBg,
-                        border: Border(
-                          left: BorderSide(color: accent, width: 3.5),
-                        ),
-                      ),
-                      constraints: const BoxConstraints(maxHeight: 100),
-                      child: SingleChildScrollView(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  Icons.reply_rounded,
-                                  size: 12,
-                                  color: accent,
-                                ),
-                                const SizedBox(width: 4),
-                                Flexible(
-                                  child: Text(
-                                    displaySender,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: GoogleFonts.exo2(
-                                      fontSize: 12,
-                                      color: accent,
-                                      fontWeight: FontWeight.w600,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                            const SizedBox(height: 3),
-                            if (parsedImage != null)
-                              ClipRRect(
-                                borderRadius: BorderRadius.circular(8),
-                                child: CachedChatImage(
-                                  imageUrl: parsedImage.imageUrl,
-                                  height: 56,
-                                  fit: BoxFit.cover,
-                                ),
-                              )
-                            else
-                              Text(
-                                quotedPreview,
-                                maxLines: 3,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.josefinSans(
-                                  fontSize: 13,
-                                  color: c.textPrimary,
-                                ),
-                              ),
-                          ],
-                        ),
-                      ),
-                    ),
-                    Positioned(
-                      right: 2,
-                      top: 2,
-                      child: GestureDetector(
-                        onTap: onCancelReply,
-                        child: Container(
-                          padding: const EdgeInsets.all(4),
-                          decoration: BoxDecoration(
-                            color: c.surface.withValues(alpha: 0.9),
-                            shape: BoxShape.circle,
-                          ),
-                          child: Icon(
-                            Icons.close_rounded,
-                            color: c.textSecondary,
-                            size: 14,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                Container(
+                  width: 3.5,
+                  height: parsedImage != null ? 44 : 36,
+                  decoration: BoxDecoration(
+                    color: accent,
+                    borderRadius: BorderRadius.circular(2),
+                  ),
                 ),
-                if (draftText.trim().isNotEmpty)
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(6, 6, 6, 2),
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxHeight: 110),
-                      child: SingleChildScrollView(
-                        child: Text(
-                          draftText,
-                          style: GoogleFonts.josefinSans(
-                            color: c.textPrimary,
-                            fontSize: 13.5,
-                          ),
-                        ),
-                      ),
+                const SizedBox(width: 10),
+                if (parsedImage != null) ...[
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: CachedChatImage(
+                      imageUrl: parsedImage.imageUrl,
+                      width: 44,
+                      height: 44,
+                      fit: BoxFit.cover,
                     ),
                   ),
+                  const SizedBox(width: 10),
+                ],
+                Flexible(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        displaySender,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.exo2(
+                          fontSize: 12.5,
+                          color: accent,
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        parsedImage != null
+                            ? (parsedImage.caption.isNotEmpty
+                                ? parsedImage.caption
+                                : 'Photo')
+                            : quotedPreview,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: GoogleFonts.josefinSans(
+                          fontSize: 13.5,
+                          color: c.textSecondary,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 12),
+                GestureDetector(
+                  onTap: onCancelReply,
+                  child: Padding(
+                    padding: const EdgeInsets.all(3),
+                    child: Icon(
+                      Icons.close_rounded,
+                      color: c.textSecondary,
+                      size: 18,
+                    ),
+                  ),
+                ),
               ],
             ),
           ),
