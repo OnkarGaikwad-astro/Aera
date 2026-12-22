@@ -1,6 +1,7 @@
 import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
+import 'package:aera/core/services/call_service.dart';
 import 'package:aera/core/services/share_intent_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
@@ -76,6 +77,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
     chatApi.saveFcmToken();
     chatApi.subscribeGroups();
     chatApi.setOnline();
+    CallService.instance.startListeningForIncomingCalls();
 
     await Future.wait([
       refreshContacts(),

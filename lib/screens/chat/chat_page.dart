@@ -4,6 +4,7 @@ import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/constants/app_constants.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
+import 'package:aera/core/services/call_service.dart';
 import 'package:aera/core/services/media_service.dart';
 import 'package:aera/core/services/notification_service.dart';
 import 'package:aera/core/services/sound_service.dart';
@@ -908,6 +909,35 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             },
           ),
           actions: [
+            IconButton(
+              tooltip: 'Voice Call',
+              onPressed: () async {
+                HapticFeedback.selectionClick();
+                final contact =
+                    AppState.instance.findContactById(widget.contactId);
+                final peerName =
+                    contact?['name']?.toString() ?? widget.contactId;
+                final peerPic = contact?['profile_pic']?.toString() ??
+                    AppConstants.defaultAvatarUrl;
+                final messenger = ScaffoldMessenger.of(context);
+                final ok = await CallService.instance.startDirectCall(
+                  chatId: _chatId,
+                  peerEmail: widget.contactId,
+                  peerName: peerName,
+                  peerAvatarUrl: peerPic,
+                );
+                if (!ok && mounted) {
+                  messenger.showSnackBar(
+                    const SnackBar(
+                      content: Text(
+                        'Could not start voice call. Check microphone permission.',
+                      ),
+                    ),
+                  );
+                }
+              },
+              icon: const Icon(Icons.call_rounded, size: 21),
+            ),
             PopupMenuButton<String>(
               icon: const Icon(Icons.more_vert_rounded, size: 22),
               offset: const Offset(0, 46),

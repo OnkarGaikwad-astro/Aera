@@ -4,6 +4,7 @@ import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/constants/app_constants.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
+import 'package:aera/core/services/call_service.dart';
 import 'package:aera/core/services/notification_service.dart';
 import 'package:aera/core/services/share_intent_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
@@ -11,6 +12,7 @@ import 'package:aera/core/services/sync_queue_service.dart';
 import 'package:aera/firebase_options.dart';
 import 'package:aera/screens/auth/login_page.dart';
 import 'package:aera/screens/home/home_page.dart';
+import 'package:aera/widgets/call/call_overlay.dart';
 import 'package:firebase_core/firebase_core.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
 import 'package:flutter/foundation.dart';
@@ -113,6 +115,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       chatApi.saveFcmToken();
       chatApi.subscribeGroups();
       chatApi.setOnline();
+      CallService.instance.startListeningForIncomingCalls();
       SyncQueueService.instance.flushQueue();
       if (email != null) {
         chatApi.updateLastSeen(email);
@@ -229,33 +232,40 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           ),
           title: AppConstants.appName,
           builder: (context, child) {
-            if (!kIsWeb || child == null) return child ?? const SizedBox.shrink();
-            final width = MediaQuery.sizeOf(context).width;
-            if (width <= 1520) return child;
-            return ColoredBox(
-              color: isDark ? const Color(0xFF060811) : const Color(0xFFDCE4F2),
-              child: Center(
-                child: Container(
-                  constraints: const BoxConstraints(maxWidth: 1480),
-                  margin: const EdgeInsets.symmetric(vertical: 12),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(18),
-                    border: Border.all(
-                      color: isDark ? kInputBorder : const Color(0xFFC8D5EA),
-                      width: 1,
-                    ),
-                    boxShadow: [
-                      BoxShadow(
-                        color: Colors.black.withValues(alpha: isDark ? 0.55 : 0.14),
-                        blurRadius: 32,
-                        offset: const Offset(0, 12),
+            final baseChild = child ?? const SizedBox.shrink();
+            Widget content = baseChild;
+            if (kIsWeb && MediaQuery.sizeOf(context).width > 1520) {
+              content = ColoredBox(
+                color: isDark ? const Color(0xFF060811) : const Color(0xFFDCE4F2),
+                child: Center(
+                  child: Container(
+                    constraints: const BoxConstraints(maxWidth: 1480),
+                    margin: const EdgeInsets.symmetric(vertical: 12),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(18),
+                      border: Border.all(
+                        color: isDark ? kInputBorder : const Color(0xFFC8D5EA),
+                        width: 1,
                       ),
-                    ],
+                      boxShadow: [
+                        BoxShadow(
+                          color: Colors.black.withValues(alpha: isDark ? 0.55 : 0.14),
+                          blurRadius: 32,
+                          offset: const Offset(0, 12),
+                        ),
+                      ],
+                    ),
+                    clipBehavior: Clip.antiAlias,
+                    child: baseChild,
                   ),
-                  clipBehavior: Clip.antiAlias,
-                  child: child,
                 ),
-              ),
+              );
+            }
+            return Stack(
+              children: [
+                content,
+                const CallOverlay(),
+              ],
             );
           },
           home: AuthService.instance.isLoggedIn

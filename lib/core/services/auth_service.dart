@@ -1,4 +1,5 @@
 import 'package:aera/core/constants/app_constants.dart';
+import 'package:aera/core/services/call_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:firebase_auth/firebase_auth.dart';
 import 'package:flutter/foundation.dart';
@@ -39,6 +40,7 @@ class AuthService {
   }
 
   Future<void> signOut() async {
+    CallService.instance.stopListeningForIncomingCalls();
     await chatApi.removeCurrentDeviceFcmToken();
     try {
       await _googleSignIn.signOut();
