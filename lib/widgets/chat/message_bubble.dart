@@ -149,6 +149,7 @@ class MessageBubble extends StatelessWidget {
         child: Align(
           alignment: Alignment.topRight,
           child: Container(
+            constraints: const BoxConstraints(maxWidth: 320),
             decoration: const BoxDecoration(
               color: kPendingBubbleColor,
               borderRadius: BorderRadius.only(
@@ -434,24 +435,28 @@ class MessageBubble extends StatelessWidget {
           right: isSentByMe ? 12 : 100,
           left: isSentByMe ? 100 : 12,
         ),
-        child: Container(
-          decoration: BoxDecoration(
-            color: bubbleColor,
-            borderRadius: isSentByMe
-                ? const BorderRadius.only(
-                    bottomLeft: Radius.circular(15),
-                    bottomRight: Radius.circular(15),
-                    topLeft: Radius.circular(15),
-                  )
-                : const BorderRadius.only(
-                    bottomLeft: Radius.circular(15),
-                    bottomRight: Radius.circular(15),
-                    topRight: Radius.circular(15),
-                  ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
+        child: Align(
+          alignment: isSentByMe ? Alignment.centerRight : Alignment.centerLeft,
+          child: Container(
+            constraints: const BoxConstraints(maxWidth: 320),
+            decoration: BoxDecoration(
+              color: bubbleColor,
+              borderRadius: isSentByMe
+                  ? const BorderRadius.only(
+                      bottomLeft: Radius.circular(15),
+                      bottomRight: Radius.circular(15),
+                      topLeft: Radius.circular(15),
+                    )
+                  : const BorderRadius.only(
+                      bottomLeft: Radius.circular(15),
+                      bottomRight: Radius.circular(15),
+                      topRight: Radius.circular(15),
+                    ),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
               if (showGroupSender)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
@@ -514,6 +519,7 @@ class MessageBubble extends StatelessWidget {
                 ),
             ],
           ),
+        ),
         ),
       );
     }
