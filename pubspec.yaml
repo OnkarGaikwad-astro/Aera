@@ -57,6 +57,7 @@ dependencies:
   google_fonts: ^8.0.1
   flutter_slidable: ^4.0.3
   flutter_webrtc: ^1.8.0
+  url_launcher: ^6.3.2
 
 
 flutter_icons:

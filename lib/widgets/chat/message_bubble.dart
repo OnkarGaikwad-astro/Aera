@@ -755,11 +755,6 @@ class MessageBubble extends StatelessWidget {
     );
   }
 
-  static final RegExp _aurexMentionRegex = RegExp(
-    r'@aurex\b',
-    caseSensitive: false,
-  );
-
   static final RegExp _tokenHighlightRegex = RegExp(
     '(@aurex\\b|${LinkPreviewService.urlRegex.pattern})',
     caseSensitive: false,

@@ -104,8 +104,22 @@ class CallService {
     'iceServers': [
       {'urls': 'stun:stun.l.google.com:19302'},
       {'urls': 'stun:stun1.l.google.com:19302'},
-      {'urls': 'stun:stun2.l.google.com:19302'},
       {'urls': 'stun:stun.cloudflare.com:3478'},
+      {
+        'urls': 'turn:openrelay.metered.ca:80',
+        'username': 'openrelayproject',
+        'credential': 'openrelayproject',
+      },
+      {
+        'urls': 'turn:openrelay.metered.ca:443',
+        'username': 'openrelayproject',
+        'credential': 'openrelayproject',
+      },
+      {
+        'urls': 'turn:openrelay.metered.ca:443?transport=tcp',
+        'username': 'openrelayproject',
+        'credential': 'openrelayproject',
+      },
     ],
     'sdpSemantics': 'unified-plan',
   };
@@ -599,11 +613,18 @@ class CallService {
     };
 
     pc.onIceConnectionState = (RTCIceConnectionState state) {
+      debugPrint('WebRTC ICE state ($peerEmail): $state');
       if (state == RTCIceConnectionState.RTCIceConnectionStateConnected ||
           state == RTCIceConnectionState.RTCIceConnectionStateCompleted) {
         _markConnected();
-      } else if (state == RTCIceConnectionState.RTCIceConnectionStateFailed ||
-          state == RTCIceConnectionState.RTCIceConnectionStateClosed) {
+      } else if (state == RTCIceConnectionState.RTCIceConnectionStateFailed) {
+        // Attempt ICE restart if this side is initiator before giving up.
+        if (_myEmail.compareTo(peerEmail) < 0) {
+          _createOfferFor(peerEmail, iceRestart: true);
+        } else {
+          _removePeer(peerEmail);
+        }
+      } else if (state == RTCIceConnectionState.RTCIceConnectionStateClosed) {
         _removePeer(peerEmail);
       }
     };
@@ -631,9 +652,15 @@ class CallService {
     _markConnected();
   }
 
-  Future<void> _createOfferFor(String peerEmail) async {
+  Future<void> _createOfferFor(
+    String peerEmail, {
+    bool iceRestart = false,
+  }) async {
     final pc = await _getOrCreatePeerConnection(peerEmail);
-    final offer = await pc.createOffer({'offerToReceiveAudio': true});
+    final offer = await pc.createOffer({
+      'offerToReceiveAudio': true,
+      if (iceRestart) 'iceRestart': true,
+    });
     await pc.setLocalDescription(offer);
     await _roomChannel?.sendBroadcastMessage(
       event: 'rtc_signal',
@@ -677,10 +704,11 @@ class CallService {
       _remoteDescSet[from] = true;
       await _flushIceCandidates(from, pc);
     } else if (type == 'ice') {
+      final rawIdx = payload['sdpMLineIndex'];
       final candidate = RTCIceCandidate(
         payload['candidate']?.toString(),
         payload['sdpMid']?.toString(),
-        payload['sdpMLineIndex'] as int?,
+        rawIdx is num ? rawIdx.toInt() : int.tryParse(rawIdx?.toString() ?? ''),
       );
       if (_remoteDescSet[from] == true) {
         await pc.addCandidate(candidate);
