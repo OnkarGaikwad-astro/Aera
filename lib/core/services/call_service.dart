@@ -500,11 +500,22 @@ class CallService {
           event: 'call_accept',
           callback: (payload) {
             final from = payload['from']?.toString() ?? '';
-            if (from != _myEmail &&
-                session.value.status == CallStatus.outgoingRinging) {
-              _ringTimeoutTimer?.cancel();
-              session.value =
-                  session.value.copyWith(status: CallStatus.connecting);
+            if (from.isNotEmpty && from != _myEmail) {
+              if (session.value.status == CallStatus.outgoingRinging) {
+                _ringTimeoutTimer?.cancel();
+                session.value =
+                    session.value.copyWith(status: CallStatus.connecting);
+              }
+              if (!_peers.containsKey(from)) {
+                _onPeerJoined(
+                  {
+                    'from': from,
+                    'name': session.value.title,
+                    'pic': session.value.avatarUrl,
+                  },
+                  sendWelcome: true,
+                );
+              }
             }
           },
         )
@@ -588,7 +599,7 @@ class CallService {
     }
 
     pc.onIceCandidate = (RTCIceCandidate candidate) {
-      if (candidate.candidate == null || _roomChannel == null) return;
+      if ((candidate.candidate ?? '').isEmpty || _roomChannel == null) return;
       _roomChannel!.sendBroadcastMessage(
         event: 'rtc_signal',
         payload: {
@@ -656,21 +667,24 @@ class CallService {
     String peerEmail, {
     bool iceRestart = false,
   }) async {
-    final pc = await _getOrCreatePeerConnection(peerEmail);
-    final offer = await pc.createOffer({
-      'offerToReceiveAudio': true,
-      if (iceRestart) 'iceRestart': true,
-    });
-    await pc.setLocalDescription(offer);
-    await _roomChannel?.sendBroadcastMessage(
-      event: 'rtc_signal',
-      payload: {
-        'to': peerEmail,
-        'from': _myEmail,
-        'type': 'offer',
-        'sdp': offer.sdp,
-      },
-    );
+    try {
+      final pc = await _getOrCreatePeerConnection(peerEmail);
+      final offer = await pc.createOffer(
+        iceRestart ? {'iceRestart': true} : const {},
+      );
+      await pc.setLocalDescription(offer);
+      await _roomChannel?.sendBroadcastMessage(
+        event: 'rtc_signal',
+        payload: {
+          'to': peerEmail,
+          'from': _myEmail,
+          'type': 'offer',
+          'sdp': offer.sdp,
+        },
+      );
+    } catch (e) {
+      debugPrint('WebRTC createOffer error ($peerEmail): $e');
+    }
   }
 
   Future<void> _onRtcSignal(Map<String, dynamic> payload) async {
@@ -679,42 +693,48 @@ class CallService {
     if (to != _myEmail || from.isEmpty) return;
 
     final type = payload['type']?.toString() ?? '';
-    final pc = await _getOrCreatePeerConnection(from);
+    try {
+      final pc = await _getOrCreatePeerConnection(from);
 
-    if (type == 'offer') {
-      final sdp = payload['sdp']?.toString() ?? '';
-      await pc.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
-      _remoteDescSet[from] = true;
-      await _flushIceCandidates(from, pc);
+      if (type == 'offer') {
+        final sdp = payload['sdp']?.toString() ?? '';
+        await pc.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
+        _remoteDescSet[from] = true;
+        await _flushIceCandidates(from, pc);
 
-      final answer = await pc.createAnswer({'offerToReceiveAudio': true});
-      await pc.setLocalDescription(answer);
-      await _roomChannel?.sendBroadcastMessage(
-        event: 'rtc_signal',
-        payload: {
-          'to': from,
-          'from': _myEmail,
-          'type': 'answer',
-          'sdp': answer.sdp,
-        },
-      );
-    } else if (type == 'answer') {
-      final sdp = payload['sdp']?.toString() ?? '';
-      await pc.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
-      _remoteDescSet[from] = true;
-      await _flushIceCandidates(from, pc);
-    } else if (type == 'ice') {
-      final rawIdx = payload['sdpMLineIndex'];
-      final candidate = RTCIceCandidate(
-        payload['candidate']?.toString(),
-        payload['sdpMid']?.toString(),
-        rawIdx is num ? rawIdx.toInt() : int.tryParse(rawIdx?.toString() ?? ''),
-      );
-      if (_remoteDescSet[from] == true) {
-        await pc.addCandidate(candidate);
-      } else {
-        (_pendingIce[from] ??= []).add(candidate);
+        final answer = await pc.createAnswer();
+        await pc.setLocalDescription(answer);
+        await _roomChannel?.sendBroadcastMessage(
+          event: 'rtc_signal',
+          payload: {
+            'to': from,
+            'from': _myEmail,
+            'type': 'answer',
+            'sdp': answer.sdp,
+          },
+        );
+      } else if (type == 'answer') {
+        final sdp = payload['sdp']?.toString() ?? '';
+        await pc.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
+        _remoteDescSet[from] = true;
+        await _flushIceCandidates(from, pc);
+      } else if (type == 'ice') {
+        final candStr = payload['candidate']?.toString() ?? '';
+        if (candStr.isEmpty) return;
+        final rawIdx = payload['sdpMLineIndex'];
+        final candidate = RTCIceCandidate(
+          candStr,
+          payload['sdpMid']?.toString(),
+          rawIdx is num ? rawIdx.toInt() : int.tryParse(rawIdx?.toString() ?? ''),
+        );
+        if (_remoteDescSet[from] == true) {
+          await pc.addCandidate(candidate);
+        } else {
+          (_pendingIce[from] ??= []).add(candidate);
+        }
       }
+    } catch (e) {
+      debugPrint('WebRTC signal error ($type from $from): $e');
     }
   }
 
