@@ -231,15 +231,15 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           builder: (context, child) {
             if (!kIsWeb || child == null) return child ?? const SizedBox.shrink();
             final width = MediaQuery.sizeOf(context).width;
-            if (width <= 560) return child;
+            if (width <= 1520) return child;
             return ColoredBox(
               color: isDark ? const Color(0xFF060811) : const Color(0xFFDCE4F2),
               child: Center(
                 child: Container(
-                  constraints: const BoxConstraints(maxWidth: 460),
-                  margin: const EdgeInsets.symmetric(vertical: 14),
+                  constraints: const BoxConstraints(maxWidth: 1480),
+                  margin: const EdgeInsets.symmetric(vertical: 12),
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(24),
+                    borderRadius: BorderRadius.circular(18),
                     border: Border.all(
                       color: isDark ? kInputBorder : const Color(0xFFC8D5EA),
                       width: 1,

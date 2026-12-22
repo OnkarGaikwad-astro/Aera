@@ -28,11 +28,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 class GroupChatPage extends StatefulWidget {
   final String chatId;
   final List<XFile> initialImages;
+  final bool embedded;
 
   const GroupChatPage({
     super.key,
     required this.chatId,
     this.initialImages = const [],
+    this.embedded = false,
   });
 
   @override
@@ -795,15 +797,18 @@ class _GroupChatPageState extends State<GroupChatPage>
                   ],
                 )
               : AppBar(
-          leading: IconButton(
-            onPressed: () {
-              HapticFeedback.selectionClick();
-              _refreshContacts();
-              Navigator.pop(context);
-            },
-            icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-          ),
-          leadingWidth: 36,
+          automaticallyImplyLeading: !widget.embedded,
+          leading: widget.embedded
+              ? null
+              : IconButton(
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    _refreshContacts();
+                    Navigator.pop(context);
+                  },
+                  icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+                ),
+          leadingWidth: widget.embedded ? 12 : 36,
           backgroundColor: isDark ? kSentMessage : kTextHint,
           foregroundColor: Colors.white,
           elevation: 0,

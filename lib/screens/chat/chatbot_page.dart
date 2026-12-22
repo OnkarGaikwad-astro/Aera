@@ -21,8 +21,13 @@ import 'package:supabase_flutter/supabase_flutter.dart';
 
 class ChatbotPage extends StatefulWidget {
   final List<XFile> initialImages;
+  final bool embedded;
 
-  const ChatbotPage({super.key, this.initialImages = const []});
+  const ChatbotPage({
+    super.key,
+    this.initialImages = const [],
+    this.embedded = false,
+  });
 
   @override
   State<ChatbotPage> createState() => _ChatbotPageState();
@@ -459,14 +464,17 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
                   ],
                 )
               : AppBar(
-          leading: IconButton(
-            onPressed: () {
-              HapticFeedback.selectionClick();
-              Navigator.pop(context);
-            },
-            icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-          ),
-          leadingWidth: 36,
+          automaticallyImplyLeading: !widget.embedded,
+          leading: widget.embedded
+              ? null
+              : IconButton(
+                  onPressed: () {
+                    HapticFeedback.selectionClick();
+                    Navigator.pop(context);
+                  },
+                  icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+                ),
+          leadingWidth: widget.embedded ? 12 : 36,
           backgroundColor: isDark ? kSentMessage : kTextHint,
           foregroundColor: Colors.white,
           elevation: 0,

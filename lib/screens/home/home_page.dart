@@ -17,6 +17,7 @@ import 'package:aera/screens/settings/settings_page.dart';
 import 'package:aera/widgets/local_image_preview.dart';
 import 'package:aera/widgets/snapchat_refresh.dart';
 import 'package:aera/widgets/user_avatar.dart';
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -42,6 +43,8 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   bool _isRefreshing = false;
   String _searchQuery = '';
   int _filterIndex = 0; // 0: All, 1: Unread, 2: Groups
+  Map<String, dynamic>? _selectedWebContact;
+  bool _selectedWebChatbot = false;
 
   @override
   void initState() {
@@ -696,8 +699,9 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final photoUrl = AuthService.instance.currentPhotoUrl;
+    final isWideWeb = kIsWeb && MediaQuery.sizeOf(context).width >= 820;
 
-    return Scaffold(
+    final homeScaffold = Scaffold(
       drawerEnableOpenDragGesture: false,
       drawerEdgeDragWidth: 200,
       drawer: HomeDrawer(toggleTheme: widget.toggleTheme),
@@ -786,6 +790,13 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
             tooltip: 'Aurex AI',
             onPressed: () {
               HapticFeedback.selectionClick();
+              if (isWideWeb) {
+                setState(() {
+                  _selectedWebContact = null;
+                  _selectedWebChatbot = true;
+                });
+                return;
+              }
               Navigator.push(
                 context,
                 MaterialPageRoute(builder: (_) => const ChatbotPage()),
@@ -1194,7 +1205,16 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                                                     _clearContactChat(contact),
                                                 onDelete: () =>
                                                     _deleteContact(contact),
-                                                onTap: () {
+                                                 onTap: () {
+                                                  if (isWideWeb) {
+                                                    setState(() {
+                                                      _selectedWebChatbot =
+                                                          false;
+                                                      _selectedWebContact =
+                                                          contact;
+                                                    });
+                                                    return;
+                                                  }
                                                   Navigator.push(
                                                     context,
                                                     MaterialPageRoute(
@@ -1229,6 +1249,104 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
             ),
           );
         },
+      ),
+    );
+
+    if (!isWideWeb) return homeScaffold;
+
+    return Row(
+      children: [
+        SizedBox(width: 360, child: homeScaffold),
+        VerticalDivider(
+          width: 1,
+          thickness: 1,
+          color: isDark ? kInputBorder : const Color(0xFFD6DFEE),
+        ),
+        Expanded(child: _buildWebDetailPane(isDark)),
+      ],
+    );
+  }
+
+  Widget _buildWebDetailPane(bool isDark) {
+    if (_selectedWebChatbot) {
+      return const ChatbotPage(key: ValueKey('web_chatbot'), embedded: true);
+    }
+    final selected = _selectedWebContact;
+    if (selected != null) {
+      if (selected['group'] == true) {
+        final chatId = selected['chat_id']?.toString() ?? '';
+        return GroupChatPage(
+          key: ValueKey('grp_$chatId'),
+          chatId: chatId,
+          embedded: true,
+        );
+      }
+      final contactId = selected['id']?.toString() ?? '';
+      return ChatPage(
+        key: ValueKey('dm_$contactId'),
+        contactId: contactId,
+        embedded: true,
+      );
+    }
+
+    final c = AppThemeColors.of(context);
+    return Scaffold(
+      backgroundColor: isDark ? kBackground : const Color(0xFFEEF3FA),
+      body: Center(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              'Aera',
+              style: GoogleFonts.moiraiOne(
+                letterSpacing: 8,
+                fontSize: 48,
+                color: c.textPrimary.withValues(alpha: 0.85),
+              ),
+            ),
+            const SizedBox(height: 10),
+            Text(
+              'Select a conversation to start messaging',
+              style: GoogleFonts.josefinSans(
+                fontSize: 15,
+                color: c.textSecondary,
+              ),
+            ),
+            const SizedBox(height: 22),
+            FilledButton.icon(
+              onPressed: () {
+                setState(() {
+                  _selectedWebContact = null;
+                  _selectedWebChatbot = true;
+                });
+              },
+              style: FilledButton.styleFrom(
+                backgroundColor: isDark ? kSentMessage : kPrimaryVariant,
+                foregroundColor: Colors.white,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 20,
+                  vertical: 12,
+                ),
+                shape: RoundedRectangleBorder(
+                  borderRadius: BorderRadius.circular(14),
+                ),
+              ),
+              icon: Image.asset(
+                'assets/images/ai.png',
+                width: 20,
+                height: 20,
+                color: Colors.white,
+              ),
+              label: Text(
+                'Open Aurex AI',
+                style: GoogleFonts.josefinSans(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
