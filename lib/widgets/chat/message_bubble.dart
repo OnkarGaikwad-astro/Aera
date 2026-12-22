@@ -1,12 +1,15 @@
 import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/constants/app_constants.dart';
 import 'package:aera/core/services/auth_service.dart';
+import 'package:aera/core/services/link_preview_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/utils/message_parser.dart';
 import 'package:aera/widgets/cached_chat_image.dart';
+import 'package:aera/widgets/chat/link_preview_card.dart';
 import 'package:aera/widgets/local_image_preview.dart';
 import 'package:aera/widgets/user_avatar.dart';
 import 'package:cached_network_image/cached_network_image.dart';
+import 'package:flutter/gestures.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
@@ -408,6 +411,15 @@ class MessageBubble extends StatelessWidget {
                       ),
                     ),
                   ),
+                  if (LinkPreviewService.extractFirstUrl(
+                        parsedReply.replyBody,
+                      ) !=
+                      null)
+                    LinkPreviewCard(
+                      url: LinkPreviewService.extractFirstUrl(
+                        parsedReply.replyBody,
+                      )!,
+                    ),
                   if (seenDot.isNotEmpty)
                     Align(
                       alignment: Alignment.topRight,
@@ -557,6 +569,10 @@ class MessageBubble extends StatelessWidget {
                 displayMsg,
                 style: GoogleFonts.josefinSans(color: Colors.black),
               ),
+              if (LinkPreviewService.extractFirstUrl(displayMsg) != null)
+                LinkPreviewCard(
+                  url: LinkPreviewService.extractFirstUrl(displayMsg)!,
+                ),
               if (seenDot.isNotEmpty) ...[
                 const SizedBox(height: 1),
                 _buildTimestampText(seenDot),
@@ -744,13 +760,18 @@ class MessageBubble extends StatelessWidget {
     caseSensitive: false,
   );
 
+  static final RegExp _tokenHighlightRegex = RegExp(
+    '(@aurex\\b|${LinkPreviewService.urlRegex.pattern})',
+    caseSensitive: false,
+  );
+
   Widget _buildHighlightedText(
     String text, {
     required TextStyle style,
     int? maxLines,
     TextOverflow? overflow,
   }) {
-    final matches = _aurexMentionRegex.allMatches(text).toList();
+    final matches = _tokenHighlightRegex.allMatches(text).toList();
     if (matches.isEmpty) {
       return Text(
         text,
@@ -766,11 +787,45 @@ class MessageBubble extends StatelessWidget {
       if (m.start > lastEnd) {
         spans.add(TextSpan(text: text.substring(lastEnd, m.start)));
       }
-      final mention = text.substring(m.start, m.end);
-      if (maxLines != null) {
+      final token = text.substring(m.start, m.end);
+      final isUrl = token.toLowerCase().startsWith('http://') ||
+          token.toLowerCase().startsWith('https://');
+      if (isUrl) {
+        var cleanUrl = token;
+        var trailing = '';
+        while (cleanUrl.endsWith('.') ||
+            cleanUrl.endsWith(',') ||
+            cleanUrl.endsWith(')') ||
+            cleanUrl.endsWith('!') ||
+            cleanUrl.endsWith('?')) {
+          trailing = cleanUrl[cleanUrl.length - 1] + trailing;
+          cleanUrl = cleanUrl.substring(0, cleanUrl.length - 1);
+        }
         spans.add(
           TextSpan(
-            text: mention,
+            text: cleanUrl,
+            style: style.copyWith(
+              color: const Color(0xFF0E2A5C),
+              decoration: TextDecoration.underline,
+              decorationColor: const Color(0xFF0E2A5C),
+              fontWeight: FontWeight.w600,
+            ),
+            recognizer: maxLines != null
+                ? null
+                : (TapGestureRecognizer()
+                  ..onTap = () {
+                    HapticFeedback.selectionClick();
+                    LinkPreviewService.instance.openUrl(cleanUrl);
+                  }),
+          ),
+        );
+        if (trailing.isNotEmpty) {
+          spans.add(TextSpan(text: trailing));
+        }
+      } else if (maxLines != null) {
+        spans.add(
+          TextSpan(
+            text: token,
             style: style.copyWith(
               color: const Color(0xFF0E2A5C),
               fontWeight: FontWeight.w700,
@@ -789,7 +844,7 @@ class MessageBubble extends StatelessWidget {
                 borderRadius: BorderRadius.circular(7),
               ),
               child: Text(
-                mention,
+                token,
                 style: style.copyWith(
                   fontSize: (baseSize - 1.5).clamp(10.0, baseSize),
                   color: const Color(0xFF0E2A5C),
