@@ -104,7 +104,10 @@ class CallService {
     'iceServers': [
       {'urls': 'stun:stun.l.google.com:19302'},
       {'urls': 'stun:stun1.l.google.com:19302'},
+      {'urls': 'stun:stun2.l.google.com:19302'},
+      {'urls': 'stun:stun.cloudflare.com:3478'},
     ],
+    'sdpSemantics': 'unified-plan',
   };
 
   SupabaseClient get _db => Supabase.instance.client;
@@ -204,14 +207,21 @@ class CallService {
 
   Future<void> _initLocalAudio() async {
     if (_localStream != null) return;
-    _localStream = await navigator.mediaDevices.getUserMedia({
-      'audio': {
-        'echoCancellation': true,
-        'noiseSuppression': true,
-        'autoGainControl': true,
-      },
-      'video': false,
-    });
+    try {
+      _localStream = await navigator.mediaDevices.getUserMedia({
+        'audio': {
+          'echoCancellation': true,
+          'noiseSuppression': true,
+          'autoGainControl': true,
+        },
+        'video': false,
+      });
+    } catch (_) {
+      _localStream = await navigator.mediaDevices.getUserMedia({
+        'audio': true,
+        'video': false,
+      });
+    }
     if (!kIsWeb) {
       try {
         await Helper.setSpeakerphoneOn(session.value.isSpeakerOn);
@@ -338,6 +348,10 @@ class CallService {
     try {
       await _initLocalAudio();
       await _joinRoom(current.roomId);
+      await _roomChannel?.sendBroadcastMessage(
+        event: 'call_accept',
+        payload: {'from': _myEmail, 'call_id': current.callId},
+      );
       return true;
     } catch (e) {
       debugPrint('Failed to accept call: $e');
@@ -469,6 +483,18 @@ class CallService {
           callback: (payload) => _onPeerLeft(payload),
         )
         .onBroadcast(
+          event: 'call_accept',
+          callback: (payload) {
+            final from = payload['from']?.toString() ?? '';
+            if (from != _myEmail &&
+                session.value.status == CallStatus.outgoingRinging) {
+              _ringTimeoutTimer?.cancel();
+              session.value =
+                  session.value.copyWith(status: CallStatus.connecting);
+            }
+          },
+        )
+        .onBroadcast(
           event: 'call_decline',
           callback: (payload) {
             if (!session.value.isGroup &&
@@ -565,6 +591,20 @@ class CallService {
     pc.onTrack = (RTCTrackEvent event) async {
       if (event.streams.isNotEmpty) {
         await _attachRemoteStream(peerEmail, event.streams.first);
+      }
+    };
+
+    pc.onAddStream = (MediaStream stream) async {
+      await _attachRemoteStream(peerEmail, stream);
+    };
+
+    pc.onIceConnectionState = (RTCIceConnectionState state) {
+      if (state == RTCIceConnectionState.RTCIceConnectionStateConnected ||
+          state == RTCIceConnectionState.RTCIceConnectionStateCompleted) {
+        _markConnected();
+      } else if (state == RTCIceConnectionState.RTCIceConnectionStateFailed ||
+          state == RTCIceConnectionState.RTCIceConnectionStateClosed) {
+        _removePeer(peerEmail);
       }
     };
 

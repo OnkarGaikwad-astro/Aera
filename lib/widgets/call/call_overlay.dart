@@ -442,17 +442,17 @@ class _CallActionButton extends StatelessWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
-        InkWell(
-          borderRadius: BorderRadius.circular(32),
-          onTap: onTap,
-          child: Container(
-            width: 62,
-            height: 62,
-            decoration: BoxDecoration(
-              color: bgColor,
-              shape: BoxShape.circle,
+        Material(
+          color: bgColor,
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap,
+            child: SizedBox(
+              width: 62,
+              height: 62,
+              child: Icon(icon, color: iconColor, size: 28),
             ),
-            child: Icon(icon, color: iconColor, size: 28),
           ),
         ),
         const SizedBox(height: 8),
