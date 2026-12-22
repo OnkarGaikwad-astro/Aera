@@ -11,6 +11,8 @@ class AppConstants {
       'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6InFicHBlbmZjYnJzenN3bWZtaW9wIiwicm9sZSI6ImFub24iLCJpYXQiOjE3NjQ1NjYzOTUsImV4cCI6MjA4MDE0MjM5NX0.8AAc948zNLMgESdauFKmLVJvBUHXwHntFRAYRfEdoWw';
   static const String notificationServerUrl =
       'https://aera-notification.vercel.app/send';
+  static const String aurexServerUrl =
+      'https://aera-notification.vercel.app/aurex';
 
   static const String defaultAvatarUrl =
       'https://qbppenfcbrszswmfmiop.supabase.co/storage/v1/object/public/images/uploads/1771249136595.jpg';
