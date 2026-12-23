@@ -1002,6 +1002,22 @@ class _SettingsPageState extends State<SettingsPage> {
                   openAppSettings();
                 },
               ),
+              if (!kIsWeb) ...[
+                const _GroupDivider(),
+                _TapSettingTile(
+                  icon: Icons.battery_saver_rounded,
+                  title: 'Background Calls & Battery',
+                  subtitle: 'Allow unrestricted background calls & popups',
+                  onTap: () async {
+                    HapticFeedback.selectionClick();
+                    final status =
+                        await Permission.ignoreBatteryOptimizations.request();
+                    if (!status.isGranted && mounted) {
+                      openAppSettings();
+                    }
+                  },
+                ),
+              ],
               const _GroupDivider(),
               _TapSettingTile(
                 icon: Icons.sync_rounded,

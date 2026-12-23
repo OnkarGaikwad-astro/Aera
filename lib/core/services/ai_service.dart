@@ -9,17 +9,24 @@ class AiService {
   AiService._();
   static final AiService instance = AiService._();
 
-  Future<String> generateReply({
+  /// Sends the prompt (and optional images) to the server `/aurex` endpoint.
+  /// The server calls Gemini and writes Aurex's reply directly into Supabase.
+  Future<bool> requestServerReply({
     required String prompt,
-    String? chatId,
+    required String chatId,
+    required String senderId,
+    String receiverId = '',
+    bool isGroup = false,
+    bool isChatbot = false,
     bool useContextSearch = false,
+    List<String> members = const [],
     List<String> imagePaths = const [],
     List<String> imageUrls = const [],
   }) async {
     final cleanPrompt = prompt.replaceAll('@Aurex', '').trim();
 
     String contextSnippet = '';
-    if (useContextSearch && chatId != null && cleanPrompt.isNotEmpty) {
+    if (useContextSearch && chatId.isNotEmpty && cleanPrompt.isNotEmpty) {
       try {
         final similars = await Supabase.instance.client
             .from('messages')
@@ -60,24 +67,24 @@ class AiService {
             headers: {'Content-Type': 'application/json'},
             body: jsonEncode({
               'prompt': cleanPrompt,
-              'chat_id': chatId ?? '',
+              'chat_id': chatId,
+              'sender_id': senderId,
+              'receiver_id': receiverId,
+              'is_group': isGroup,
+              'is_chatbot': isChatbot,
+              'members': members,
               'use_context_search': useContextSearch,
               'context_snippet': contextSnippet,
               'image_urls': imageUrls,
               'inline_images': inlineImages,
+              'save_to_supabase': true,
             }),
           )
           .timeout(const Duration(seconds: 45));
 
-      if (response.statusCode == 200) {
-        final decoded = jsonDecode(response.body);
-        final reply = decoded['reply'];
-        if (reply is String && reply.trim().isNotEmpty) {
-          return reply.trim();
-        }
-      }
-    } catch (_) {}
-
-    return 'Error generating response. Please try again.';
+      return response.statusCode == 200;
+    } catch (_) {
+      return false;
+    }
   }
 }

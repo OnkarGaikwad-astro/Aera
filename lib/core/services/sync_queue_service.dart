@@ -547,16 +547,13 @@ class SyncQueueService {
                   ?.map((e) => e.toString())
                   .toList() ??
               const [];
-          final reply = await AiService.instance.generateReply(
+          await AiService.instance.requestServerReply(
             prompt: item['ai_prompt'].toString(),
+            chatId: chatId,
+            senderId: item['sender'].toString(),
+            receiverId: item['sender'].toString(),
+            isChatbot: true,
             imageUrls: chatbotImgUrls,
-          );
-          await chatApi.addMsgForChatbot(
-            'chatbot',
-            item['sender'].toString(),
-            reply,
-            'message',
-            'Aurex AI',
           );
           SoundService.instance.playReceive();
           return true;
@@ -588,16 +585,13 @@ class SyncQueueService {
             if (inserted == null) return false;
           }
           if (existingPaths.isEmpty) return true;
-          final reply = await AiService.instance.generateReply(
+          await AiService.instance.requestServerReply(
             prompt: caption,
+            chatId: chatId,
+            senderId: item['sender'].toString(),
+            receiverId: item['sender'].toString(),
+            isChatbot: true,
             imagePaths: existingPaths,
-          );
-          await chatApi.addMsgForChatbot(
-            'chatbot',
-            item['sender'].toString(),
-            reply,
-            'message',
-            'Aurex AI',
           );
           SoundService.instance.playReceive();
           return true;
@@ -681,19 +675,19 @@ class SyncQueueService {
   }) async {
     unawaited(chatApi.setTypingStatus(chatId, true, userId: 'Aurex'));
     try {
-      final res = await AiService.instance.generateReply(
+      final members = chatId.contains('__')
+          ? chatId.split('__')
+          : <String>[receiverId];
+      await AiService.instance.requestServerReply(
         prompt: prompt,
         chatId: chatId,
+        senderId: AuthService.instance.currentEmail ?? '',
+        receiverId: receiverId,
+        isGroup: false,
         useContextSearch: useContext,
+        members: members,
         imagePaths: imagePaths,
         imageUrls: imageUrls,
-      );
-      await chatApi.addMessageFast(
-        'Aurex AI',
-        receiverId,
-        res,
-        chatId,
-        'message',
       );
     } catch (_) {
     } finally {
@@ -710,19 +704,17 @@ class SyncQueueService {
   }) async {
     unawaited(chatApi.setTypingStatus(chatId, true, userId: 'Aurex'));
     try {
-      final res = await AiService.instance.generateReply(
+      final contact = AppState.instance.findContactByChatId(chatId);
+      final rawMembers = contact?['members'] as List? ?? const [];
+      final members = rawMembers.map((e) => e.toString()).toList();
+      await AiService.instance.requestServerReply(
         prompt: prompt,
         chatId: chatId,
+        senderId: AuthService.instance.currentEmail ?? '',
+        isGroup: true,
+        members: members,
         imagePaths: imagePaths,
         imageUrls: imageUrls,
-      );
-      await chatApi.addMessageGrp(
-        'Aurex AI',
-        chatId,
-        groupName,
-        res,
-        'message',
-        true,
       );
     } catch (_) {
     } finally {
