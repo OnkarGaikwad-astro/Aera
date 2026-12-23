@@ -3,14 +3,14 @@ import 'dart:convert';
 import 'package:aera/core/constants/app_constants.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 class AiService {
   AiService._();
   static final AiService instance = AiService._();
 
-  /// Sends the prompt (and optional images) to the server `/aurex` endpoint.
-  /// The server calls Gemini and writes Aurex's reply directly into Supabase.
+  /// Sends the prompt (plus optional reply context & images) to server `/aurex`.
+  /// The server embeds the query with pgvector, retrieves similar past messages,
+  /// calls Gemini, and writes Aurex's reply directly into Supabase.
   Future<bool> requestServerReply({
     required String prompt,
     required String chatId,
@@ -18,27 +18,16 @@ class AiService {
     String receiverId = '',
     bool isGroup = false,
     bool isChatbot = false,
-    bool useContextSearch = false,
+    bool useContextSearch = true,
+    String repliedMessage = '',
+    String repliedSender = '',
     List<String> members = const [],
     List<String> imagePaths = const [],
     List<String> imageUrls = const [],
   }) async {
-    final cleanPrompt = prompt.replaceAll('@Aurex', '').trim();
-
-    String contextSnippet = '';
-    if (useContextSearch && chatId.isNotEmpty && cleanPrompt.isNotEmpty) {
-      try {
-        final similars = await Supabase.instance.client
-            .from('messages')
-            .select('msg')
-            .eq('chat_id', chatId)
-            .filter('msg', 'ilike', '%$cleanPrompt%')
-            .limit(10);
-        if (similars.isNotEmpty) {
-          contextSnippet = '$similars';
-        }
-      } catch (_) {}
-    }
+    final cleanPrompt = prompt
+        .replaceAll(RegExp(r'@aurex\b', caseSensitive: false), '')
+        .trim();
 
     final inlineImages = <Map<String, String>>[];
     for (final path in imagePaths) {
@@ -74,7 +63,8 @@ class AiService {
               'is_chatbot': isChatbot,
               'members': members,
               'use_context_search': useContextSearch,
-              'context_snippet': contextSnippet,
+              'replied_message': repliedMessage,
+              'replied_sender': repliedSender,
               'image_urls': imageUrls,
               'inline_images': inlineImages,
               'save_to_supabase': true,
@@ -86,5 +76,38 @@ class AiService {
     } catch (_) {
       return false;
     }
+  }
+
+  /// Searches messages in a chat by meaning using Supabase pgvector on the server.
+  Future<List<Map<String, dynamic>>> semanticSearch({
+    required String chatId,
+    required String query,
+    int limit = 12,
+  }) async {
+    final q = query.trim();
+    if (chatId.isEmpty || q.isEmpty) return const [];
+    try {
+      final res = await http
+          .post(
+            Uri.parse(AppConstants.semanticSearchUrl),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'chat_id': chatId,
+              'query': q,
+              'limit': limit,
+            }),
+          )
+          .timeout(const Duration(seconds: 15));
+      if (res.statusCode == 200) {
+        final decoded = jsonDecode(res.body);
+        if (decoded is Map && decoded['results'] is List) {
+          return (decoded['results'] as List)
+              .whereType<Map>()
+              .map((e) => Map<String, dynamic>.from(e))
+              .toList();
+        }
+      }
+    } catch (_) {}
+    return const [];
   }
 }

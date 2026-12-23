@@ -428,11 +428,19 @@ class SyncQueueService {
                     ?.map((e) => e.toString())
                     .toList() ??
                 const [];
+            final isReply = item['msg_type']?.toString() == 'reply';
+            final parsedReply = isReply
+                ? MessageParser.parseReplyMessage(item['msg'].toString())
+                : null;
             unawaited(_sendDirectAiReply(
               chatId: chatId,
               receiverId: item['receiver'].toString(),
-              prompt: aiPrompt,
+              prompt: parsedReply != null ? parsedReply.replyBody : aiPrompt,
               useContext: item['use_context'] == true,
+              repliedMessage: parsedReply != null
+                  ? MessageParser.extractDisplayPreview(parsedReply.quotedBody)
+                  : '',
+              repliedSender: parsedReply?.senderName ?? '',
               imageUrls: aiImageUrls,
             ));
           }
@@ -490,10 +498,18 @@ class SyncQueueService {
                     ?.map((e) => e.toString())
                     .toList() ??
                 const [];
+            final isReply = item['msg_type']?.toString() == 'reply';
+            final parsedReply = isReply
+                ? MessageParser.parseReplyMessage(item['msg'].toString())
+                : null;
             unawaited(_sendGroupAiReply(
               chatId: chatId,
               groupName: item['group_name'].toString(),
-              prompt: aiPrompt,
+              prompt: parsedReply != null ? parsedReply.replyBody : aiPrompt,
+              repliedMessage: parsedReply != null
+                  ? MessageParser.extractDisplayPreview(parsedReply.quotedBody)
+                  : '',
+              repliedSender: parsedReply?.senderName ?? '',
               imageUrls: aiImageUrls,
             ));
           }
@@ -670,6 +686,8 @@ class SyncQueueService {
     required String receiverId,
     required String prompt,
     required bool useContext,
+    String repliedMessage = '',
+    String repliedSender = '',
     List<String> imagePaths = const [],
     List<String> imageUrls = const [],
   }) async {
@@ -685,6 +703,8 @@ class SyncQueueService {
         receiverId: receiverId,
         isGroup: false,
         useContextSearch: useContext,
+        repliedMessage: repliedMessage,
+        repliedSender: repliedSender,
         members: members,
         imagePaths: imagePaths,
         imageUrls: imageUrls,
@@ -699,6 +719,8 @@ class SyncQueueService {
     required String chatId,
     required String groupName,
     required String prompt,
+    String repliedMessage = '',
+    String repliedSender = '',
     List<String> imagePaths = const [],
     List<String> imageUrls = const [],
   }) async {
@@ -712,6 +734,8 @@ class SyncQueueService {
         chatId: chatId,
         senderId: AuthService.instance.currentEmail ?? '',
         isGroup: true,
+        repliedMessage: repliedMessage,
+        repliedSender: repliedSender,
         members: members,
         imagePaths: imagePaths,
         imageUrls: imageUrls,

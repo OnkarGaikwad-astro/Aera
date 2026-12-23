@@ -13,6 +13,8 @@ class AppConstants {
       'https://aera-notification.vercel.app/send';
   static const String aurexServerUrl =
       'https://aera-notification.vercel.app/aurex';
+  static const String semanticSearchUrl =
+      'https://aera-notification.vercel.app/search';
   static const String iceServersUrl =
       'https://aera-notification.vercel.app/ice-servers';
 

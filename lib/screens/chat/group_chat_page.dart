@@ -15,6 +15,7 @@ import 'package:aera/screens/contacts/group_info_page.dart';
 import 'package:aera/widgets/chat/chat_date_separator.dart';
 import 'package:aera/widgets/chat/chat_input_bar.dart';
 import 'package:aera/widgets/chat/message_bubble.dart';
+import 'package:aera/widgets/chat/semantic_search_sheet.dart';
 import 'package:aera/widgets/chat/typing_indicator.dart';
 import 'package:aera/widgets/message_tile.dart';
 import 'package:aera/widgets/user_avatar.dart';
@@ -943,6 +944,28 @@ class _GroupChatPageState extends State<GroupChatPage>
                   );
                 } else if (value == 'select') {
                   _enterSelectionMode();
+                } else if (value == 'search') {
+                  showSemanticSearchSheet(
+                    context,
+                    chatId: widget.chatId,
+                    onSelectMessageId: (id) {
+                      final msgs =
+                          AppState.instance.getChatMessages(widget.chatId);
+                      final idx = msgs.indexWhere(
+                        (m) => m['conversation_id']?.toString() == id,
+                      );
+                      if (idx != -1 && _scrollController.hasClients) {
+                        _scrollController.animateTo(
+                          (idx * 72.0).clamp(
+                            0.0,
+                            _scrollController.position.maxScrollExtent,
+                          ),
+                          duration: const Duration(milliseconds: 350),
+                          curve: Curves.easeOutCubic,
+                        );
+                      }
+                    },
+                  );
                 } else if (value == 'sync') {
                   await _syncNewMessages();
                   await SyncQueueService.instance.flushQueue();
@@ -996,6 +1019,26 @@ class _GroupChatPageState extends State<GroupChatPage>
                       const SizedBox(width: 10),
                       Text(
                         'Select Messages',
+                        style: GoogleFonts.josefinSans(
+                          color: c.textPrimary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'search',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 18,
+                        color: c.textPrimary,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Semantic Search',
                         style: GoogleFonts.josefinSans(
                           color: c.textPrimary,
                           fontWeight: FontWeight.w500,
