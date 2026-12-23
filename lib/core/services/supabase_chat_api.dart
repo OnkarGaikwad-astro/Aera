@@ -47,6 +47,12 @@ class SupabaseChatApi {
     if (fcmToken.isEmpty) return;
     try {
       final deviceId = await _getOrCreateDeviceId();
+      await _db
+          .from('user_fcm_tokens')
+          .delete()
+          .eq('user_id', email)
+          .eq('fcm_token', fcmToken)
+          .neq('device_id', deviceId);
       await _db.from('user_fcm_tokens').upsert(
         {
           'user_id': email,
