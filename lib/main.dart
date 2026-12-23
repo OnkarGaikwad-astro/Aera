@@ -80,6 +80,19 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
       });
 
       _fcmSub = FirebaseMessaging.onMessage.listen((RemoteMessage message) {
+        final eventType = message.data['event']?.toString() ?? '';
+        if (eventType == 'incoming_call') {
+          CallService.instance.handleIncomingCallFromPush(
+            message.data,
+            autoAccept: false,
+          );
+          return;
+        }
+        if (eventType == 'call_cancel') {
+          NotificationService.instance.cancelIncomingCallNotification();
+          CallService.instance.handleCallCancelFromPush(message.data);
+          return;
+        }
         final sendId = message.data['send_id']?.toString();
         if (sendId != null && sendId.isNotEmpty && !sendId.contains('@')) {
           chatApi.syncNewMessages(

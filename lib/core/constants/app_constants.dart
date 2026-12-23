@@ -13,6 +13,8 @@ class AppConstants {
       'https://aera-notification.vercel.app/send';
   static const String aurexServerUrl =
       'https://aera-notification.vercel.app/aurex';
+  static const String iceServersUrl =
+      'https://aera-notification.vercel.app/ice-servers';
 
   static const String defaultAvatarUrl =
       'https://qbppenfcbrszswmfmiop.supabase.co/storage/v1/object/public/images/uploads/1771249136595.jpg';
@@ -29,4 +31,9 @@ class AppConstants {
   static const String notificationChannelName = 'High Importance Notifications';
   static const String notificationChannelDesc =
       'This channel is used for urgent notifications.';
+
+  static const String callChannelId = 'incoming_calls_channel';
+  static const String callChannelName = 'Incoming Calls';
+  static const String callChannelDesc =
+      'Full-screen notifications for incoming voice calls.';
 }

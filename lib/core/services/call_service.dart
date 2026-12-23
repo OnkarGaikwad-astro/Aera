@@ -1,9 +1,13 @@
 import 'dart:async';
+import 'dart:convert';
 
 import 'package:aera/core/constants/app_constants.dart';
 import 'package:aera/core/services/auth_service.dart';
+import 'package:aera/core/services/notification_service.dart';
+import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
+import 'package:http/http.dart' as http;
 import 'package:permission_handler/permission_handler.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -37,9 +41,11 @@ class CallSessionState {
   final bool isGroup;
   final bool isMuted;
   final bool isSpeakerOn;
+  final bool isOnHold;
   final int elapsedSeconds;
   final List<CallParticipant> participants;
   final Map<String, dynamic>? pendingIncomingPayload;
+  final String debugStatus;
 
   const CallSessionState({
     this.status = CallStatus.idle,
@@ -51,9 +57,11 @@ class CallSessionState {
     this.isGroup = false,
     this.isMuted = false,
     this.isSpeakerOn = false,
+    this.isOnHold = false,
     this.elapsedSeconds = 0,
     this.participants = const [],
     this.pendingIncomingPayload,
+    this.debugStatus = '',
   });
 
   bool get isActive => status != CallStatus.idle;
@@ -68,10 +76,12 @@ class CallSessionState {
     bool? isGroup,
     bool? isMuted,
     bool? isSpeakerOn,
+    bool? isOnHold,
     int? elapsedSeconds,
     List<CallParticipant>? participants,
     Map<String, dynamic>? pendingIncomingPayload,
     bool clearIncoming = false,
+    String? debugStatus,
   }) {
     return CallSessionState(
       status: status ?? this.status,
@@ -83,11 +93,13 @@ class CallSessionState {
       isGroup: isGroup ?? this.isGroup,
       isMuted: isMuted ?? this.isMuted,
       isSpeakerOn: isSpeakerOn ?? this.isSpeakerOn,
+      isOnHold: isOnHold ?? this.isOnHold,
       elapsedSeconds: elapsedSeconds ?? this.elapsedSeconds,
       participants: participants ?? this.participants,
       pendingIncomingPayload: clearIncoming
           ? null
           : (pendingIncomingPayload ?? this.pendingIncomingPayload),
+      debugStatus: debugStatus ?? this.debugStatus,
     );
   }
 }
@@ -100,29 +112,37 @@ class CallService {
     const CallSessionState(),
   );
 
-  static const Map<String, dynamic> _rtcConfig = {
-    'iceServers': [
-      {'urls': 'stun:stun.l.google.com:19302'},
-      {'urls': 'stun:stun1.l.google.com:19302'},
-      {'urls': 'stun:stun.cloudflare.com:3478'},
-      {
-        'urls': 'turn:openrelay.metered.ca:80',
-        'username': 'openrelayproject',
-        'credential': 'openrelayproject',
-      },
-      {
-        'urls': 'turn:openrelay.metered.ca:443',
-        'username': 'openrelayproject',
-        'credential': 'openrelayproject',
-      },
-      {
-        'urls': 'turn:openrelay.metered.ca:443?transport=tcp',
-        'username': 'openrelayproject',
-        'credential': 'openrelayproject',
-      },
-    ],
-    'sdpSemantics': 'unified-plan',
-  };
+  static const List<Map<String, dynamic>> _defaultIceServers = [
+    {'urls': 'stun:stun.l.google.com:19302'},
+    {'urls': 'stun:stun.relay.metered.ca:80'},
+    {
+      'urls': 'turn:global.relay.metered.ca:80',
+      'username': '6fcf3b0bfc6471d909153cf4',
+      'credential': 'vU5/cM6M8m9LnJ7U',
+    },
+    {
+      'urls': 'turn:global.relay.metered.ca:80?transport=tcp',
+      'username': '6fcf3b0bfc6471d909153cf4',
+      'credential': 'vU5/cM6M8m9LnJ7U',
+    },
+    {
+      'urls': 'turn:global.relay.metered.ca:443',
+      'username': '6fcf3b0bfc6471d909153cf4',
+      'credential': 'vU5/cM6M8m9LnJ7U',
+    },
+    {
+      'urls': 'turns:global.relay.metered.ca:443?transport=tcp',
+      'username': '6fcf3b0bfc6471d909153cf4',
+      'credential': 'vU5/cM6M8m9LnJ7U',
+    },
+  ];
+
+  Future<Map<String, dynamic>> _buildRtcConfig() async {
+    return {
+      'iceServers': _defaultIceServers,
+      'sdpSemantics': 'unified-plan',
+    };
+  }
 
   SupabaseClient get _db => Supabase.instance.client;
 
@@ -205,6 +225,146 @@ class CallService {
     _startRingTimeout();
   }
 
+  void handleIncomingCallFromPush(
+    Map<String, dynamic> payload, {
+    required bool autoAccept,
+  }) {
+    final callId = payload['call_id']?.toString() ?? '';
+    final callerId = payload['caller_id']?.toString() ?? '';
+    if (callId.isEmpty || callerId == _myEmail) return;
+    if (session.value.callId == callId && session.value.isActive) {
+      if (autoAccept && session.value.status == CallStatus.incomingRinging) {
+        acceptIncomingCall();
+      }
+      return;
+    }
+    if (session.value.isActive) return;
+
+    final isGroup = payload['is_group'] == true ||
+        payload['is_group']?.toString() == 'true';
+    final title = isGroup
+        ? (payload['group_name']?.toString() ?? 'Group Call')
+        : (payload['caller_name']?.toString() ?? 'Voice Call');
+    final avatar = isGroup
+        ? (payload['group_pic']?.toString() ?? AppConstants.defaultAvatarUrl)
+        : (payload['caller_pic']?.toString() ?? AppConstants.defaultAvatarUrl);
+
+    session.value = CallSessionState(
+      status: CallStatus.incomingRinging,
+      callId: callId,
+      roomId: payload['room_id']?.toString() ?? '',
+      chatId: payload['chat_id']?.toString() ?? '',
+      title: title,
+      avatarUrl: avatar,
+      isGroup: isGroup,
+      pendingIncomingPayload: Map<String, dynamic>.from(payload),
+    );
+
+    if (autoAccept) {
+      unawaited(acceptIncomingCall());
+    } else {
+      _startRingTimeout();
+    }
+  }
+
+  void handleCallCancelFromPush(Map<String, dynamic> payload) {
+    _onCallCancelBroadcast(payload);
+  }
+
+  Future<void> declineCallFromPayload(Map<String, dynamic> payload) async {
+    final roomId = payload['room_id']?.toString() ?? '';
+    final callId = payload['call_id']?.toString() ?? '';
+    if (roomId.isNotEmpty) {
+      final ch = _db.channel('call_room:$roomId');
+      ch.subscribe((status, _) async {
+        if (status == RealtimeSubscribeStatus.subscribed) {
+          try {
+            await ch.sendBroadcastMessage(
+              event: 'call_decline',
+              payload: {'from': _myEmail, 'call_id': callId},
+            );
+          } catch (_) {}
+          await _db.removeChannel(ch);
+        }
+      });
+    }
+    if (session.value.callId == callId) {
+      await _cleanupSession();
+    }
+  }
+
+  Future<void> _sendCallPush({
+    String? targetEmail,
+    String? topic,
+    required String event,
+    required Map<String, dynamic> callPayload,
+  }) async {
+    try {
+      final title = callPayload['is_group'] == true
+          ? (callPayload['group_name']?.toString() ?? 'Group Voice Call')
+          : (callPayload['caller_name']?.toString() ?? 'Voice Call');
+      final body = event == 'call_cancel'
+          ? 'Missed voice call'
+          : (callPayload['is_group'] == true
+              ? 'Incoming group voice call'
+              : 'Incoming voice call');
+
+      final extraData = <String, dynamic>{
+        'event': event,
+        'call_id': callPayload['call_id']?.toString() ?? '',
+        'room_id': callPayload['room_id']?.toString() ?? '',
+        'chat_id': callPayload['chat_id']?.toString() ?? '',
+        'caller_id': callPayload['caller_id']?.toString() ?? '',
+        'caller_name': callPayload['caller_name']?.toString() ?? '',
+        'caller_pic': callPayload['caller_pic']?.toString() ?? '',
+        'is_group': (callPayload['is_group'] == true).toString(),
+        'group_name': callPayload['group_name']?.toString() ?? '',
+        'group_pic': callPayload['group_pic']?.toString() ?? '',
+      };
+
+      if (topic != null && topic.isNotEmpty) {
+        await http.post(
+          Uri.parse(AppConstants.notificationServerUrl),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'topic': topic,
+            'title': title,
+            'body': body,
+            'send_id': callPayload['chat_id']?.toString() ?? topic,
+            'chat_id': callPayload['chat_id']?.toString() ?? topic,
+            'sender_id': _myEmail,
+            'sender_name': _myName,
+            'sender_pic': callPayload['group_pic']?.toString() ?? _myPic,
+            'extra_data': extraData,
+          }),
+        );
+        return;
+      }
+
+      if (targetEmail == null || targetEmail.isEmpty) return;
+      final tokens = await chatApi.getUserTokens(targetEmail);
+      await Future.wait(
+        tokens.map(
+          (tok) => http.post(
+            Uri.parse(AppConstants.notificationServerUrl),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'token': tok,
+              'title': title,
+              'body': body,
+              'send_id': _myEmail,
+              'chat_id': callPayload['chat_id']?.toString() ?? '',
+              'sender_id': _myEmail,
+              'sender_name': _myName,
+              'sender_pic': _myPic,
+              'extra_data': extraData,
+            }),
+          ),
+        ),
+      );
+    } catch (_) {}
+  }
+
   void _onCallCancelBroadcast(Map<String, dynamic> payload) {
     final callId = payload['call_id']?.toString() ?? '';
     if (session.value.status == CallStatus.incomingRinging &&
@@ -270,7 +430,7 @@ class CallService {
     try {
       await _initLocalAudio();
       await _joinRoom(roomId);
-      await _sendInboxSignal(peerEmail, 'incoming_call', {
+      final payload = {
         'call_id': callId,
         'room_id': roomId,
         'chat_id': chatId,
@@ -278,7 +438,15 @@ class CallService {
         'caller_name': _myName,
         'caller_pic': _myPic,
         'is_group': false,
-      });
+      };
+      await _sendInboxSignal(peerEmail, 'incoming_call', payload);
+      unawaited(
+        _sendCallPush(
+          targetEmail: peerEmail,
+          event: 'incoming_call',
+          callPayload: payload,
+        ),
+      );
       _startRingTimeout();
       return true;
     } catch (e) {
@@ -320,19 +488,27 @@ class CallService {
           .map((e) => e.trim())
           .where((e) => e.isNotEmpty && e != _myEmail)
           .toSet();
+      final grpPayload = {
+        'call_id': callId,
+        'room_id': roomId,
+        'chat_id': chatId,
+        'caller_id': _myEmail,
+        'caller_name': _myName,
+        'caller_pic': _myPic,
+        'is_group': true,
+        'group_name': groupName,
+        'group_pic': groupAvatarUrl,
+      };
       await Future.wait(
         targets.map(
-          (email) => _sendInboxSignal(email, 'incoming_call', {
-            'call_id': callId,
-            'room_id': roomId,
-            'chat_id': chatId,
-            'caller_id': _myEmail,
-            'caller_name': _myName,
-            'caller_pic': _myPic,
-            'is_group': true,
-            'group_name': groupName,
-            'group_pic': groupAvatarUrl,
-          }),
+          (email) => _sendInboxSignal(email, 'incoming_call', grpPayload),
+        ),
+      );
+      unawaited(
+        _sendCallPush(
+          topic: chatId,
+          event: 'incoming_call',
+          callPayload: grpPayload,
         ),
       );
       _startRingTimeout();
@@ -354,6 +530,7 @@ class CallService {
     }
 
     _ringTimeoutTimer?.cancel();
+    unawaited(NotificationService.instance.cancelIncomingCallNotification());
     session.value = current.copyWith(
       status: CallStatus.connecting,
       clearIncoming: true,
@@ -406,6 +583,19 @@ class CallService {
         unawaited(
           _sendInboxSignal(peer, 'call_cancel', {'call_id': current.callId}),
         );
+        unawaited(
+          _sendCallPush(
+            targetEmail: peer,
+            event: 'call_cancel',
+            callPayload: {
+              'call_id': current.callId,
+              'chat_id': current.chatId,
+              'caller_id': _myEmail,
+              'caller_name': _myName,
+              'is_group': false,
+            },
+          ),
+        );
       }
     }
 
@@ -438,6 +628,21 @@ class CallService {
       } catch (_) {}
     }
     session.value = session.value.copyWith(isSpeakerOn: nextSpeaker);
+  }
+
+  Future<void> toggleHold() async {
+    final nextHold = !session.value.isOnHold;
+    final localTracks = _localStream?.getAudioTracks() ?? const [];
+    for (final t in localTracks) {
+      t.enabled = nextHold ? false : !session.value.isMuted;
+    }
+    for (final r in _remoteRenderers.values) {
+      final remoteTracks = r.srcObject?.getAudioTracks() ?? const [];
+      for (final t in remoteTracks) {
+        t.enabled = !nextHold;
+      }
+    }
+    session.value = session.value.copyWith(isOnHold: nextHold);
   }
 
   Future<void> _sendInboxSignal(
@@ -474,15 +679,22 @@ class CallService {
 
     final completer = Completer<void>();
     final ch = _db.channel('call_room:$roomId');
+    debugPrint('[CALL] joining room=$roomId as $_myEmail');
     ch
         .onBroadcast(
           event: 'room_join',
-          callback: (payload) => _onPeerJoined(payload, sendWelcome: true),
+          callback: (payload) {
+            debugPrint('[CALL] recv room_join from=${payload['from']}');
+            _onPeerJoined(payload, sendWelcome: true);
+          },
         )
         .onBroadcast(
           event: 'room_welcome',
           callback: (payload) {
             final to = payload['to']?.toString() ?? '';
+            debugPrint(
+              '[CALL] recv room_welcome from=${payload['from']} to=$to',
+            );
             if (to == _myEmail) {
               _onPeerJoined(payload, sendWelcome: false);
             }
@@ -490,7 +702,15 @@ class CallService {
         )
         .onBroadcast(
           event: 'rtc_signal',
-          callback: (payload) => _onRtcSignal(payload),
+          callback: (payload) {
+            final type = payload['signal_type']?.toString() ?? '';
+            if (type != 'ice') {
+              debugPrint(
+                '[CALL] recv rtc_signal signal_type=$type from=${payload['from']} to=${payload['to']}',
+              );
+            }
+            _onRtcSignal(payload);
+          },
         )
         .onBroadcast(
           event: 'room_leave',
@@ -500,6 +720,7 @@ class CallService {
           event: 'call_accept',
           callback: (payload) {
             final from = payload['from']?.toString() ?? '';
+            debugPrint('[CALL] recv call_accept from=$from');
             if (from.isNotEmpty && from != _myEmail) {
               if (session.value.status == CallStatus.outgoingRinging) {
                 _ringTimeoutTimer?.cancel();
@@ -529,6 +750,7 @@ class CallService {
           },
         )
         .subscribe((status, _) async {
+          debugPrint('[CALL] room=$roomId subscribe status=$status');
           if (status == RealtimeSubscribeStatus.subscribed) {
             await ch.sendBroadcastMessage(
               event: 'room_join',
@@ -576,6 +798,9 @@ class CallService {
     }
 
     // Deterministic initiator: lexicographically smaller email creates the offer.
+    debugPrint(
+      '[CALL] peerJoined peer=$peerEmail me=$_myEmail initiator=${_myEmail.compareTo(peerEmail) < 0} hasPeer=${_peers.containsKey(peerEmail)}',
+    );
     if (_myEmail.compareTo(peerEmail) < 0 && !_peers.containsKey(peerEmail)) {
       await _createOfferFor(peerEmail);
     }
@@ -587,7 +812,8 @@ class CallService {
     final existing = _peers[peerEmail];
     if (existing != null) return existing;
 
-    final pc = await createPeerConnection(_rtcConfig);
+    final config = await _buildRtcConfig();
+    final pc = await createPeerConnection(config);
     _peers[peerEmail] = pc;
     _remoteDescSet[peerEmail] = false;
     _pendingIce[peerEmail] = [];
@@ -605,7 +831,7 @@ class CallService {
         payload: {
           'to': peerEmail,
           'from': _myEmail,
-          'type': 'ice',
+          'signal_type': 'ice',
           'candidate': candidate.candidate,
           'sdpMid': candidate.sdpMid,
           'sdpMLineIndex': candidate.sdpMLineIndex,
@@ -623,8 +849,16 @@ class CallService {
       await _attachRemoteStream(peerEmail, stream);
     };
 
+    void setDebug(String msg) {
+      debugPrint('[CALL] $msg');
+      if (session.value.isActive && session.value.status != CallStatus.connected) {
+        session.value = session.value.copyWith(debugStatus: msg);
+      }
+    }
+
     pc.onIceConnectionState = (RTCIceConnectionState state) {
-      debugPrint('WebRTC ICE state ($peerEmail): $state');
+      final label = state.name.replaceFirst('RTCIceConnectionState', '');
+      setDebug('ICE: $label');
       if (state == RTCIceConnectionState.RTCIceConnectionStateConnected ||
           state == RTCIceConnectionState.RTCIceConnectionStateCompleted) {
         _markConnected();
@@ -666,6 +900,7 @@ class CallService {
   Future<void> _createOfferFor(
     String peerEmail, {
     bool iceRestart = false,
+    int attempt = 0,
   }) async {
     try {
       final pc = await _getOrCreatePeerConnection(peerEmail);
@@ -673,30 +908,80 @@ class CallService {
         iceRestart ? {'iceRestart': true} : const {},
       );
       await pc.setLocalDescription(offer);
-      await _roomChannel?.sendBroadcastMessage(
+      final resp = await _roomChannel?.sendBroadcastMessage(
         event: 'rtc_signal',
         payload: {
           'to': peerEmail,
           'from': _myEmail,
-          'type': 'offer',
+          'signal_type': 'offer',
           'sdp': offer.sdp,
         },
       );
+      session.value = session.value.copyWith(
+        debugStatus: 'Offer sent (${resp?.name ?? 'null'}, #${attempt + 1})',
+      );
+      if (attempt < 3) {
+        Future.delayed(const Duration(milliseconds: 2500), () {
+          if (session.value.isActive &&
+              session.value.status != CallStatus.connected &&
+              _remoteDescSet[peerEmail] != true &&
+              _peers.containsKey(peerEmail)) {
+            _roomChannel?.sendBroadcastMessage(
+              event: 'rtc_signal',
+              payload: {
+                'to': peerEmail,
+                'from': _myEmail,
+                'signal_type': 'offer',
+                'sdp': offer.sdp,
+              },
+            );
+            session.value = session.value.copyWith(
+              debugStatus: 'Offer resent (#${attempt + 2})',
+            );
+          }
+        });
+      }
+      session.value = session.value.copyWith(
+        debugStatus: 'Offer sent (${resp?.name ?? 'null'}, #${attempt + 1})',
+      );
+      if (attempt < 3) {
+        Future.delayed(const Duration(milliseconds: 2500), () {
+          if (session.value.isActive &&
+              session.value.status != CallStatus.connected &&
+              _remoteDescSet[peerEmail] != true &&
+              _peers.containsKey(peerEmail)) {
+            _roomChannel?.sendBroadcastMessage(
+              event: 'rtc_signal',
+              payload: {
+                'to': peerEmail,
+                'from': _myEmail,
+                'signal_type': 'offer',
+                'sdp': offer.sdp,
+              },
+            );
+            session.value = session.value.copyWith(
+              debugStatus: 'Offer resent (#${attempt + 2})',
+            );
+          }
+        });
+      }
     } catch (e) {
       debugPrint('WebRTC createOffer error ($peerEmail): $e');
+      session.value = session.value.copyWith(debugStatus: 'Offer err: $e');
     }
   }
 
   Future<void> _onRtcSignal(Map<String, dynamic> payload) async {
-    final to = payload['to']?.toString() ?? '';
-    final from = payload['from']?.toString() ?? '';
-    if (to != _myEmail || from.isEmpty) return;
+    final to = payload['to']?.toString().trim().toLowerCase() ?? '';
+    final from = payload['from']?.toString().trim() ?? '';
+    if (to != _myEmail.trim().toLowerCase() || from.isEmpty) return;
 
-    final type = payload['type']?.toString() ?? '';
+    final type = payload['signal_type']?.toString() ?? '';
     try {
       final pc = await _getOrCreatePeerConnection(from);
 
       if (type == 'offer') {
+        session.value = session.value.copyWith(debugStatus: 'Offer received');
         final sdp = payload['sdp']?.toString() ?? '';
         await pc.setRemoteDescription(RTCSessionDescription(sdp, 'offer'));
         _remoteDescSet[from] = true;
@@ -704,16 +989,18 @@ class CallService {
 
         final answer = await pc.createAnswer();
         await pc.setLocalDescription(answer);
+        session.value = session.value.copyWith(debugStatus: 'Answer sent');
         await _roomChannel?.sendBroadcastMessage(
           event: 'rtc_signal',
           payload: {
             'to': from,
             'from': _myEmail,
-            'type': 'answer',
+            'signal_type': 'answer',
             'sdp': answer.sdp,
           },
         );
       } else if (type == 'answer') {
+        session.value = session.value.copyWith(debugStatus: 'Answer received');
         final sdp = payload['sdp']?.toString() ?? '';
         await pc.setRemoteDescription(RTCSessionDescription(sdp, 'answer'));
         _remoteDescSet[from] = true;
@@ -808,6 +1095,7 @@ class CallService {
   }
 
   Future<void> _cleanupSession() async {
+    unawaited(NotificationService.instance.cancelIncomingCallNotification());
     _callTimer?.cancel();
     _callTimer = null;
     _ringTimeoutTimer?.cancel();

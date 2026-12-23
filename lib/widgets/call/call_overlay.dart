@@ -1,6 +1,9 @@
+import 'dart:ui';
+
 import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/services/call_service.dart';
 import 'package:aera/widgets/user_avatar.dart';
+import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -85,12 +88,14 @@ class _CallOverlayState extends State<CallOverlay>
   }
 
   Widget _buildMinimizedBanner(CallSessionState state) {
-    final statusLabel = switch (state.status) {
-      CallStatus.outgoingRinging => 'Calling...',
-      CallStatus.connecting => 'Connecting...',
-      CallStatus.connected => _formatDuration(state.elapsedSeconds),
-      _ => '',
-    };
+    final statusLabel = state.isOnHold
+        ? 'On hold'
+        : switch (state.status) {
+            CallStatus.outgoingRinging => 'Ringing...',
+            CallStatus.connecting => 'Connecting...',
+            CallStatus.connected => _formatDuration(state.elapsedSeconds),
+            _ => '',
+          };
 
     return Positioned(
       top: 0,
@@ -102,10 +107,10 @@ class _CallOverlayState extends State<CallOverlay>
           padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
           child: Material(
             color: const Color(0xFF10203F),
-            elevation: 8,
-            borderRadius: BorderRadius.circular(16),
+            elevation: 10,
+            borderRadius: BorderRadius.circular(18),
             child: InkWell(
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(18),
               onTap: () => setState(() => _minimized = false),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
@@ -116,8 +121,8 @@ class _CallOverlayState extends State<CallOverlay>
                   children: [
                     UserAvatar(
                       imageUrl: state.avatarUrl,
-                      size: 36,
-                      borderRadius: 11,
+                      size: 38,
+                      borderRadius: 12,
                     ),
                     const SizedBox(width: 10),
                     Expanded(
@@ -131,17 +136,34 @@ class _CallOverlayState extends State<CallOverlay>
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.josefinSans(
                               color: Colors.white,
-                              fontSize: 14,
+                              fontSize: 14.5,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
-                          Text(
-                            statusLabel,
-                            style: GoogleFonts.exo2(
-                              color: const Color(0xFF4ADE80),
-                              fontSize: 12,
-                              fontWeight: FontWeight.w600,
-                            ),
+                          Row(
+                            children: [
+                              Container(
+                                width: 6,
+                                height: 6,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: state.isOnHold
+                                      ? const Color(0xFFFBBF24)
+                                      : const Color(0xFF4ADE80),
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                statusLabel,
+                                style: GoogleFonts.exo2(
+                                  color: state.isOnHold
+                                      ? const Color(0xFFFBBF24)
+                                      : const Color(0xFF4ADE80),
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
                           ),
                         ],
                       ),
@@ -185,237 +207,451 @@ class _CallOverlayState extends State<CallOverlay>
 
   Widget _buildFullScreenCall(CallSessionState state) {
     final isIncoming = state.status == CallStatus.incomingRinging;
-    final subtitle = switch (state.status) {
-      CallStatus.incomingRinging =>
-        state.isGroup ? 'Incoming group voice call' : 'Incoming voice call',
-      CallStatus.outgoingRinging => 'Ringing...',
-      CallStatus.connecting => 'Connecting...',
-      CallStatus.connected => _formatDuration(state.elapsedSeconds),
-      CallStatus.idle => '',
-    };
+    final isConnected = state.status == CallStatus.connected;
+    final accentColor = state.isOnHold
+        ? const Color(0xFFFBBF24)
+        : (isConnected ? const Color(0xFF4ADE80) : kAccent);
+
+    final subtitle = state.isOnHold
+        ? 'Call on hold'
+        : switch (state.status) {
+            CallStatus.incomingRinging =>
+              state.isGroup ? 'Incoming group call' : 'Incoming voice call',
+            CallStatus.outgoingRinging => 'Ringing...',
+            CallStatus.connecting => 'Connecting...',
+            CallStatus.connected => _formatDuration(state.elapsedSeconds),
+            CallStatus.idle => '',
+          };
 
     return Positioned.fill(
       child: Material(
-        color: const Color(0xFF0A1120),
-        child: Container(
-          decoration: const BoxDecoration(
-            gradient: LinearGradient(
-              begin: Alignment.topCenter,
-              end: Alignment.bottomCenter,
-              colors: [Color(0xFF0F1C36), Color(0xFF080D1A)],
-            ),
-          ),
-          child: SafeArea(
-            child: Column(
-              children: [
-                Padding(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 8,
-                  ),
-                  child: Row(
-                    children: [
-                      if (!isIncoming)
-                        IconButton(
-                          tooltip: 'Minimize',
-                          onPressed: () => setState(() => _minimized = true),
-                          icon: const Icon(
-                            Icons.keyboard_arrow_down_rounded,
-                            color: Colors.white70,
-                            size: 28,
-                          ),
-                        )
-                      else
-                        const SizedBox(width: 48),
-                      Expanded(
-                        child: Text(
-                          state.isGroup
-                              ? 'Aera Group Voice'
-                              : 'Aera Voice Call',
-                          textAlign: TextAlign.center,
-                          style: GoogleFonts.exo2(
-                            color: Colors.white60,
-                            fontSize: 13,
-                            fontWeight: FontWeight.w500,
-                            letterSpacing: 0.5,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 48),
-                    ],
-                  ),
-                ),
-                const Spacer(flex: 2),
-                AnimatedBuilder(
-                  animation: _pulseController,
-                  builder: (_, child) {
-                    final ring = state.status == CallStatus.connected
-                        ? 0.0
-                        : _pulseController.value * 10;
-                    return Container(
-                      padding: EdgeInsets.all(6 + ring),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(42),
-                        border: Border.all(
-                          color: (state.status == CallStatus.connected
-                                  ? const Color(0xFF4ADE80)
-                                  : kAccent)
-                              .withValues(alpha: 0.35),
-                          width: 2,
-                        ),
-                      ),
-                      child: child,
-                    );
-                  },
-                  child: UserAvatar(
+        color: const Color(0xFF070C18),
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Soft blurred backdrop matching the caller/group avatar
+            if (state.avatarUrl.startsWith('http'))
+              ImageFiltered(
+                imageFilter: ImageFilter.blur(sigmaX: 52, sigmaY: 52),
+                child: Opacity(
+                  opacity: 0.34,
+                  child: CachedNetworkImage(
                     imageUrl: state.avatarUrl,
-                    size: 112,
-                    borderRadius: 34,
+                    fit: BoxFit.cover,
+                    errorWidget: (_, _, _) => const SizedBox.shrink(),
                   ),
                 ),
-                const SizedBox(height: 22),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 24),
-                  child: Text(
-                    state.title,
-                    textAlign: TextAlign.center,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.josefinSans(
-                      color: Colors.white,
-                      fontSize: 26,
-                      fontWeight: FontWeight.w600,
+              ),
+            DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    const Color(0xFF0B1426).withValues(alpha: 0.72),
+                    const Color(0xFF070B16).withValues(alpha: 0.90),
+                  ],
+                ),
+              ),
+            ),
+            SafeArea(
+              child: Column(
+                children: [
+                  // Top bar
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
+                    child: Row(
+                      children: [
+                        if (!isIncoming)
+                          _TopGlassIcon(
+                            icon: Icons.keyboard_arrow_down_rounded,
+                            onTap: () => setState(() => _minimized = true),
+                          )
+                        else
+                          const SizedBox(width: 42),
+                        Expanded(
+                          child: Center(
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Icon(
+                                    state.isGroup
+                                        ? Icons.groups_rounded
+                                        : Icons.lock_outline_rounded,
+                                    size: 13,
+                                    color: Colors.white70,
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Text(
+                                    state.isGroup
+                                        ? 'Group Voice'
+                                        : 'Aera Voice',
+                                    style: GoogleFonts.exo2(
+                                      color: Colors.white70,
+                                      fontSize: 12,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
+                        if (!isIncoming)
+                          _TopGlassIcon(
+                            icon: Icons.chat_bubble_outline_rounded,
+                            iconSize: 19,
+                            onTap: () => setState(() => _minimized = true),
+                          )
+                        else
+                          const SizedBox(width: 42),
+                      ],
                     ),
                   ),
-                ),
-                const SizedBox(height: 8),
-                Text(
-                  subtitle,
-                  style: GoogleFonts.exo2(
-                    color: state.status == CallStatus.connected
-                        ? const Color(0xFF4ADE80)
-                        : Colors.white70,
-                    fontSize: 15,
-                    fontWeight: FontWeight.w600,
+
+                  const Spacer(flex: 2),
+
+                  // Avatar with subtle pulsing ring
+                  AnimatedBuilder(
+                    animation: _pulseController,
+                    builder: (_, child) {
+                      final activePulse = isConnected && !state.isOnHold
+                          ? _pulseController.value * 4
+                          : _pulseController.value * 11;
+                      return Container(
+                        padding: EdgeInsets.all(6 + activePulse),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(46),
+                          border: Border.all(
+                            color: accentColor.withValues(
+                              alpha: isConnected ? 0.42 : 0.32,
+                            ),
+                            width: 1.8,
+                          ),
+                        ),
+                        child: child,
+                      );
+                    },
+                    child: UserAvatar(
+                      imageUrl: state.avatarUrl,
+                      size: 132,
+                      borderRadius: 38,
+                    ),
                   ),
-                ),
-                if (state.isGroup && state.participants.isNotEmpty) ...[
+
                   const SizedBox(height: 24),
-                  Wrap(
-                    spacing: 10,
-                    runSpacing: 8,
-                    alignment: WrapAlignment.center,
-                    children: state.participants
-                        .map(
-                          (p) => Container(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 5,
+
+                  // Name
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 28),
+                    child: Text(
+                      state.title,
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.josefinSans(
+                        color: Colors.white,
+                        fontSize: 28,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 10),
+
+                  // Status / Timer pill
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: accentColor.withValues(alpha: 0.14),
+                      borderRadius: BorderRadius.circular(20),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: BoxDecoration(
+                            color: accentColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 7),
+                        Text(
+                          subtitle,
+                          style: GoogleFonts.exo2(
+                            color: accentColor,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  if (state.isMuted && !isIncoming) ...[
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        const Icon(
+                          Icons.mic_off_rounded,
+                          size: 14,
+                          color: Colors.white60,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          'Microphone muted',
+                          style: GoogleFonts.exo2(
+                            color: Colors.white60,
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+
+                  if (state.status != CallStatus.connected &&
+                      state.status != CallStatus.incomingRinging &&
+                      state.debugStatus.isNotEmpty) ...[
+                    const SizedBox(height: 8),
+                    Text(
+                      state.debugStatus,
+                      textAlign: TextAlign.center,
+                      style: GoogleFonts.exo2(
+                        color: Colors.white38,
+                        fontSize: 11,
+                      ),
+                    ),
+                  ],
+
+                  if (state.isGroup && state.participants.isNotEmpty) ...[
+                    const SizedBox(height: 22),
+                    Wrap(
+                      spacing: 8,
+                      runSpacing: 8,
+                      alignment: WrapAlignment.center,
+                      children: state.participants
+                          .map(
+                            (p) => Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 10,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                color: Colors.white.withValues(alpha: 0.08),
+                                borderRadius: BorderRadius.circular(20),
+                              ),
+                              child: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  UserAvatar(
+                                    imageUrl: p.avatarUrl,
+                                    size: 20,
+                                    borderRadius: 7,
+                                  ),
+                                  const SizedBox(width: 6),
+                                  Text(
+                                    p.name,
+                                    style: GoogleFonts.josefinSans(
+                                      color: Colors.white,
+                                      fontSize: 12.5,
+                                    ),
+                                  ),
+                                ],
+                              ),
                             ),
+                          )
+                          .toList(),
+                    ),
+                  ],
+
+                  const Spacer(flex: 3),
+
+                  // Bottom controls
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 0, 20, 28),
+                    child: isIncoming
+                        ? Row(
+                            mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                            children: [
+                              _CallActionButton(
+                                icon: Icons.call_end_rounded,
+                                label: 'Decline',
+                                size: 68,
+                                bgColor: const Color(0xFFE53935),
+                                onTap: () {
+                                  HapticFeedback.mediumImpact();
+                                  CallService.instance.declineIncomingCall();
+                                },
+                              ),
+                              _CallActionButton(
+                                icon: Icons.call_rounded,
+                                label: 'Accept',
+                                size: 68,
+                                bgColor: const Color(0xFF22C55E),
+                                onTap: () {
+                                  HapticFeedback.mediumImpact();
+                                  CallService.instance.acceptIncomingCall();
+                                },
+                              ),
+                            ],
+                          )
+                        : Container(
+                            padding: const EdgeInsets.fromLTRB(12, 18, 12, 16),
                             decoration: BoxDecoration(
-                              color: Colors.white.withValues(alpha: 0.08),
-                              borderRadius: BorderRadius.circular(20),
+                              color: Colors.white.withValues(alpha: 0.07),
+                              borderRadius: BorderRadius.circular(28),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.08),
+                              ),
                             ),
-                            child: Row(
+                            child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                UserAvatar(
-                                  imageUrl: p.avatarUrl,
-                                  size: 20,
-                                  borderRadius: 7,
+                                Row(
+                                  mainAxisAlignment:
+                                      MainAxisAlignment.spaceEvenly,
+                                  children: [
+                                    _CallActionButton(
+                                      icon: state.isMuted
+                                          ? Icons.mic_off_rounded
+                                          : Icons.mic_rounded,
+                                      label: state.isMuted ? 'Unmute' : 'Mute',
+                                      bgColor: state.isMuted
+                                          ? Colors.white
+                                          : Colors.white.withValues(alpha: 0.13),
+                                      iconColor: state.isMuted
+                                          ? Colors.black
+                                          : Colors.white,
+                                      onTap: () {
+                                        HapticFeedback.selectionClick();
+                                        CallService.instance.toggleMute();
+                                      },
+                                    ),
+                                    if (!kIsWeb)
+                                      _CallActionButton(
+                                        icon: state.isSpeakerOn
+                                            ? Icons.volume_up_rounded
+                                            : Icons.hearing_rounded,
+                                        label: state.isSpeakerOn
+                                            ? 'Speaker'
+                                            : 'Earpiece',
+                                        bgColor: state.isSpeakerOn
+                                            ? Colors.white
+                                            : Colors.white
+                                                .withValues(alpha: 0.13),
+                                        iconColor: state.isSpeakerOn
+                                            ? Colors.black
+                                            : Colors.white,
+                                        onTap: () {
+                                          HapticFeedback.selectionClick();
+                                          CallService.instance.toggleSpeaker();
+                                        },
+                                      ),
+                                    _CallActionButton(
+                                      icon: state.isOnHold
+                                          ? Icons.play_arrow_rounded
+                                          : Icons.pause_rounded,
+                                      label: state.isOnHold ? 'Resume' : 'Hold',
+                                      bgColor: state.isOnHold
+                                          ? const Color(0xFFFBBF24)
+                                          : Colors.white.withValues(alpha: 0.13),
+                                      iconColor: state.isOnHold
+                                          ? Colors.black
+                                          : Colors.white,
+                                      onTap: () {
+                                        HapticFeedback.selectionClick();
+                                        CallService.instance.toggleHold();
+                                      },
+                                    ),
+                                    _CallActionButton(
+                                      icon: Icons.chat_bubble_outline_rounded,
+                                      label: 'Chat',
+                                      bgColor:
+                                          Colors.white.withValues(alpha: 0.13),
+                                      onTap: () {
+                                        HapticFeedback.selectionClick();
+                                        setState(() => _minimized = true);
+                                      },
+                                    ),
+                                  ],
                                 ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  p.name,
-                                  style: GoogleFonts.josefinSans(
-                                    color: Colors.white,
-                                    fontSize: 12.5,
+                                const SizedBox(height: 18),
+                                Material(
+                                  color: const Color(0xFFE53935),
+                                  shape: const CircleBorder(),
+                                  elevation: 6,
+                                  shadowColor: const Color(0xFFE53935)
+                                      .withValues(alpha: 0.45),
+                                  child: InkWell(
+                                    customBorder: const CircleBorder(),
+                                    onTap: () {
+                                      HapticFeedback.mediumImpact();
+                                      CallService.instance.endCall();
+                                    },
+                                    child: const SizedBox(
+                                      width: 66,
+                                      height: 66,
+                                      child: Icon(
+                                        Icons.call_end_rounded,
+                                        color: Colors.white,
+                                        size: 30,
+                                      ),
+                                    ),
                                   ),
                                 ),
                               ],
                             ),
                           ),
-                        )
-                        .toList(),
                   ),
                 ],
-                const Spacer(flex: 3),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(28, 0, 28, 36),
-                  child: isIncoming
-                      ? Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                          children: [
-                            _CallActionButton(
-                              icon: Icons.call_end_rounded,
-                              label: 'Decline',
-                              bgColor: const Color(0xFFE53935),
-                              onTap: () {
-                                HapticFeedback.mediumImpact();
-                                CallService.instance.declineIncomingCall();
-                              },
-                            ),
-                            _CallActionButton(
-                              icon: Icons.call_rounded,
-                              label: 'Accept',
-                              bgColor: const Color(0xFF22C55E),
-                              onTap: () {
-                                HapticFeedback.mediumImpact();
-                                CallService.instance.acceptIncomingCall();
-                              },
-                            ),
-                          ],
-                        )
-                      : Row(
-                          mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                          children: [
-                            _CallActionButton(
-                              icon: state.isMuted
-                                  ? Icons.mic_off_rounded
-                                  : Icons.mic_rounded,
-                              label: state.isMuted ? 'Unmute' : 'Mute',
-                              bgColor: state.isMuted
-                                  ? Colors.white
-                                  : Colors.white.withValues(alpha: 0.14),
-                              iconColor:
-                                  state.isMuted ? Colors.black : Colors.white,
-                              onTap: () {
-                                HapticFeedback.selectionClick();
-                                CallService.instance.toggleMute();
-                              },
-                            ),
-                            _CallActionButton(
-                              icon: Icons.call_end_rounded,
-                              label: 'End',
-                              bgColor: const Color(0xFFE53935),
-                              onTap: () {
-                                HapticFeedback.mediumImpact();
-                                CallService.instance.endCall();
-                              },
-                            ),
-                            if (!kIsWeb)
-                              _CallActionButton(
-                                icon: state.isSpeakerOn
-                                    ? Icons.volume_up_rounded
-                                    : Icons.hearing_rounded,
-                                label: 'Speaker',
-                                bgColor: state.isSpeakerOn
-                                    ? Colors.white
-                                    : Colors.white.withValues(alpha: 0.14),
-                                iconColor: state.isSpeakerOn
-                                    ? Colors.black
-                                    : Colors.white,
-                                onTap: () {
-                                  HapticFeedback.selectionClick();
-                                  CallService.instance.toggleSpeaker();
-                                },
-                              ),
-                          ],
-                        ),
-                ),
-              ],
+              ),
             ),
-          ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TopGlassIcon extends StatelessWidget {
+  final IconData icon;
+  final double iconSize;
+  final VoidCallback onTap;
+
+  const _TopGlassIcon({
+    required this.icon,
+    this.iconSize = 24,
+    required this.onTap,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: Colors.white.withValues(alpha: 0.09),
+      shape: const CircleBorder(),
+      child: InkWell(
+        customBorder: const CircleBorder(),
+        onTap: onTap,
+        child: SizedBox(
+          width: 42,
+          height: 42,
+          child: Icon(icon, color: Colors.white, size: iconSize),
         ),
       ),
     );
@@ -427,6 +663,7 @@ class _CallActionButton extends StatelessWidget {
   final String label;
   final Color bgColor;
   final Color iconColor;
+  final double size;
   final VoidCallback onTap;
 
   const _CallActionButton({
@@ -434,6 +671,7 @@ class _CallActionButton extends StatelessWidget {
     required this.label,
     required this.bgColor,
     this.iconColor = Colors.white,
+    this.size = 56,
     required this.onTap,
   });
 
@@ -449,18 +687,18 @@ class _CallActionButton extends StatelessWidget {
             customBorder: const CircleBorder(),
             onTap: onTap,
             child: SizedBox(
-              width: 62,
-              height: 62,
-              child: Icon(icon, color: iconColor, size: 28),
+              width: size,
+              height: size,
+              child: Icon(icon, color: iconColor, size: size * 0.44),
             ),
           ),
         ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 7),
         Text(
           label,
           style: GoogleFonts.josefinSans(
             color: Colors.white70,
-            fontSize: 12.5,
+            fontSize: 12,
           ),
         ),
       ],

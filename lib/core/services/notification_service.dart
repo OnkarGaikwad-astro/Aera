@@ -1,3 +1,4 @@
+import 'dart:convert';
 import 'dart:math' as math;
 import 'dart:ui' as ui;
 
@@ -6,6 +7,7 @@ import 'package:aera/core/constants/app_constants.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/avatar_cache_service.dart';
+import 'package:aera/core/services/call_service.dart';
 import 'package:aera/core/utils/message_parser.dart';
 import 'package:aera/firebase_options.dart';
 import 'package:aera/screens/chat/chat_page.dart';
@@ -185,8 +187,103 @@ Future<NotificationDetails> _buildNotificationDetails({
   );
 }
 
+const int kIncomingCallNotificationId = 9001;
+
+Future<void> _showIncomingCallNotification(
+  FlutterLocalNotificationsPlugin plugin,
+  Map<String, dynamic> data,
+) async {
+  final isGroup = data['is_group'] == true || data['is_group']?.toString() == 'true';
+  final title = isGroup
+      ? (data['group_name']?.toString() ?? 'Group Voice Call')
+      : (data['caller_name']?.toString() ?? 'Voice Call');
+  final body = isGroup ? 'Incoming group voice call' : 'Incoming Aera voice call';
+  final avatarUrl = isGroup
+      ? data['group_pic']?.toString()
+      : data['caller_pic']?.toString();
+
+  final rawAvatar = await _loadImageBytes(avatarUrl);
+  final roundedAvatar =
+      rawAvatar != null ? await _toRoundedRectPng(rawAvatar) : null;
+  final avatarBitmap =
+      roundedAvatar != null ? ByteArrayAndroidBitmap(roundedAvatar) : null;
+
+  final details = NotificationDetails(
+    android: AndroidNotificationDetails(
+      AppConstants.callChannelId,
+      AppConstants.callChannelName,
+      channelDescription: AppConstants.callChannelDesc,
+      importance: Importance.max,
+      priority: Priority.max,
+      category: AndroidNotificationCategory.call,
+      visibility: NotificationVisibility.public,
+      fullScreenIntent: true,
+      ongoing: true,
+      autoCancel: false,
+      timeoutAfter: 45000,
+      playSound: true,
+      enableVibration: true,
+      color: kPrimaryVariant,
+      largeIcon: avatarBitmap,
+      actions: const [
+        AndroidNotificationAction(
+          'decline_call',
+          'Decline',
+          cancelNotification: true,
+        ),
+        AndroidNotificationAction(
+          'accept_call',
+          'Accept',
+          showsUserInterface: true,
+          cancelNotification: true,
+        ),
+      ],
+    ),
+  );
+
+  await plugin.show(
+    kIncomingCallNotificationId,
+    title,
+    body,
+    details,
+    payload: 'call:${jsonEncode(data)}',
+  );
+}
+
 @pragma('vm:entry-point')
 Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
+  // Handle incoming/cancelled voice calls even when the app is killed.
+  final eventType = message.data['event']?.toString() ?? '';
+  if (eventType == 'incoming_call' || eventType == 'call_cancel') {
+    await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
+    final flnBg = FlutterLocalNotificationsPlugin();
+    const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
+    await flnBg.initialize(const InitializationSettings(android: androidInit));
+    const callChannel = AndroidNotificationChannel(
+      AppConstants.callChannelId,
+      AppConstants.callChannelName,
+      description: AppConstants.callChannelDesc,
+      importance: Importance.max,
+    );
+    await flnBg
+        .resolvePlatformSpecificImplementation<
+          AndroidFlutterLocalNotificationsPlugin
+        >()
+        ?.createNotificationChannel(callChannel);
+
+    if (eventType == 'call_cancel') {
+      await flnBg.cancel(kIncomingCallNotificationId);
+      return;
+    }
+
+    final callerId = message.data['caller_id']?.toString() ?? '';
+    final me = FirebaseAuth.instance.currentUser?.email ?? '';
+    if (callerId.isNotEmpty && me.isNotEmpty && callerId == me) return;
+
+    await _showIncomingCallNotification(flnBg, message.data);
+    return;
+  }
+
   // If FCM already included a system `notification` block, Android OS already
   // displays it automatically—skip showing a second duplicate notification.
   if (message.notification != null) return;
@@ -267,9 +364,7 @@ class NotificationService {
     const androidInit = AndroidInitializationSettings('@mipmap/ic_launcher');
     await _plugin.initialize(
       const InitializationSettings(android: androidInit),
-      onDidReceiveNotificationResponse: (NotificationResponse response) {
-        navigateToSendId(response.payload);
-      },
+      onDidReceiveNotificationResponse: _handleNotificationResponse,
     );
 
     const channel = AndroidNotificationChannel(
@@ -279,21 +374,62 @@ class NotificationService {
       importance: Importance.high,
     );
 
-    await _plugin
-        .resolvePlatformSpecificImplementation<
-          AndroidFlutterLocalNotificationsPlugin
-        >()
-        ?.createNotificationChannel(channel);
+    const callChannel = AndroidNotificationChannel(
+      AppConstants.callChannelId,
+      AppConstants.callChannelName,
+      description: AppConstants.callChannelDesc,
+      importance: Importance.max,
+    );
+
+    final androidPlugin = _plugin.resolvePlatformSpecificImplementation<
+        AndroidFlutterLocalNotificationsPlugin>();
+    await androidPlugin?.createNotificationChannel(channel);
+    await androidPlugin?.createNotificationChannel(callChannel);
 
     FirebaseMessaging.onBackgroundMessage(firebaseMessagingBackgroundHandler);
 
     final launchDetails = await _plugin.getNotificationAppLaunchDetails();
-    final launchPayload = launchDetails?.notificationResponse?.payload;
+    final launchResponse = launchDetails?.notificationResponse;
     if (launchDetails?.didNotificationLaunchApp == true &&
-        launchPayload != null &&
-        launchPayload.isNotEmpty) {
-      navigateToSendId(launchPayload);
+        launchResponse != null) {
+      _handleNotificationResponse(launchResponse);
     }
+  }
+
+  void _handleNotificationResponse(NotificationResponse response) {
+    final payload = response.payload ?? '';
+    if (payload.startsWith('call:')) {
+      final jsonStr = payload.substring(5);
+      try {
+        final decoded = jsonDecode(jsonStr);
+        if (decoded is Map) {
+          final data = Map<String, dynamic>.from(decoded);
+          cancelIncomingCallNotification();
+          if (response.actionId == 'decline_call') {
+            CallService.instance.declineCallFromPayload(data);
+          } else if (response.actionId == 'accept_call') {
+            CallService.instance.handleIncomingCallFromPush(
+              data,
+              autoAccept: true,
+            );
+          } else {
+            CallService.instance.handleIncomingCallFromPush(
+              data,
+              autoAccept: false,
+            );
+          }
+          return;
+        }
+      } catch (_) {}
+    }
+    navigateToSendId(payload);
+  }
+
+  Future<void> cancelIncomingCallNotification() async {
+    if (kIsWeb) return;
+    try {
+      await _plugin.cancel(kIncomingCallNotificationId);
+    } catch (_) {}
   }
 
   Future<void> requestPermission() async {
