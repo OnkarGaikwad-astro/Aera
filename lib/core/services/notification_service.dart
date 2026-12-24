@@ -20,6 +20,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
 import 'package:permission_handler/permission_handler.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
@@ -349,6 +350,65 @@ Future<void> firebaseMessagingBackgroundHandler(RemoteMessage message) async {
   );
 }
 
+@pragma('vm:entry-point')
+Future<void> onBackgroundNotificationResponse(
+  NotificationResponse response,
+) async {
+  final payload = response.payload ?? '';
+  if (!payload.startsWith('call:') || response.actionId != 'decline_call') {
+    return;
+  }
+
+  try {
+    final fln = FlutterLocalNotificationsPlugin();
+    await fln.cancel(kIncomingCallNotificationId);
+  } catch (_) {}
+
+  try {
+    final decoded = jsonDecode(payload.substring(5));
+    if (decoded is! Map) return;
+    final roomId = decoded['room_id']?.toString() ?? '';
+    final callId = decoded['call_id']?.toString() ?? '';
+    final callerId = decoded['caller_id']?.toString() ?? '';
+
+    await Supabase.initialize(
+      url: AppConstants.supabaseUrl,
+      publishableKey: AppConstants.supabaseAnonKey,
+    ).catchError((_) => Supabase.instance);
+
+    final client = Supabase.instance.client;
+    if (roomId.isNotEmpty) {
+      final roomCh = client.channel('call_room:$roomId');
+      roomCh.subscribe((status, _) async {
+        if (status == RealtimeSubscribeStatus.subscribed) {
+          try {
+            await roomCh.sendBroadcastMessage(
+              event: 'call_decline',
+              payload: {'call_id': callId, 'from': ''},
+            );
+          } catch (_) {}
+          await client.removeChannel(roomCh);
+        }
+      });
+    }
+    if (callerId.isNotEmpty) {
+      final inboxCh = client.channel('call_inbox:$callerId');
+      inboxCh.subscribe((status, _) async {
+        if (status == RealtimeSubscribeStatus.subscribed) {
+          try {
+            await inboxCh.sendBroadcastMessage(
+              event: 'call_cancel',
+              payload: {'call_id': callId},
+            );
+          } catch (_) {}
+          await client.removeChannel(inboxCh);
+        }
+      });
+    }
+    await Future.delayed(const Duration(seconds: 2));
+  } catch (_) {}
+}
+
 class NotificationService {
   NotificationService._();
   static final NotificationService instance = NotificationService._();
@@ -373,6 +433,8 @@ class NotificationService {
     await _plugin.initialize(
       const InitializationSettings(android: androidInit),
       onDidReceiveNotificationResponse: _handleNotificationResponse,
+      onDidReceiveBackgroundNotificationResponse:
+          onBackgroundNotificationResponse,
     );
 
     const channel = AndroidNotificationChannel(

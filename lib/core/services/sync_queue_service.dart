@@ -563,12 +563,29 @@ class SyncQueueService {
                   ?.map((e) => e.toString())
                   .toList() ??
               const [];
+          final isReply = item['msg_type']?.toString() == 'reply';
+          final parsedReply = isReply
+              ? MessageParser.parseReplyMessage(item['msg'].toString())
+              : null;
+          final contextSummary = _buildChatbotContextSummary(
+            chatId,
+            item['sender'].toString(),
+            excludeLastMsg: true,
+          );
           await AiService.instance.requestServerReply(
-            prompt: item['ai_prompt'].toString(),
+            prompt: parsedReply != null
+                ? parsedReply.replyBody
+                : item['ai_prompt'].toString(),
             chatId: chatId,
             senderId: item['sender'].toString(),
             receiverId: item['sender'].toString(),
             isChatbot: true,
+            useContextSearch: false,
+            contextSnippet: contextSummary,
+            repliedMessage: parsedReply != null
+                ? MessageParser.extractDisplayPreview(parsedReply.quotedBody)
+                : '',
+            repliedSender: parsedReply?.senderName ?? '',
             imageUrls: chatbotImgUrls,
           );
           SoundService.instance.playReceive();
@@ -601,12 +618,19 @@ class SyncQueueService {
             if (inserted == null) return false;
           }
           if (existingPaths.isEmpty) return true;
+          final imgContextSummary = _buildChatbotContextSummary(
+            chatId,
+            item['sender'].toString(),
+            excludeLastMsg: true,
+          );
           await AiService.instance.requestServerReply(
             prompt: caption,
             chatId: chatId,
             senderId: item['sender'].toString(),
             receiverId: item['sender'].toString(),
             isChatbot: true,
+            useContextSearch: false,
+            contextSnippet: imgContextSummary,
             imagePaths: existingPaths,
           );
           SoundService.instance.playReceive();
@@ -744,6 +768,48 @@ class SyncQueueService {
     } finally {
       unawaited(chatApi.setTypingStatus(chatId, false, userId: 'Aurex'));
     }
+  }
+
+  String _buildChatbotContextSummary(
+    String chatId,
+    String userEmail, {
+    bool excludeLastMsg = false,
+  }) {
+    final all = AppState.instance.getChatMessages(chatId);
+    final filtered = all.where((m) {
+      final type = m['type']?.toString() ?? '';
+      return type != 'temp' && (m['msg']?.toString().trim().isNotEmpty ?? false);
+    }).toList();
+    if (filtered.isEmpty) return '';
+
+    final end = excludeLastMsg && filtered.length > 1
+        ? filtered.length - 1
+        : filtered.length;
+    final start = end > 8 ? end - 8 : 0;
+    final recent = filtered.sublist(start, end);
+
+    final lines = <String>[];
+    var totalChars = 0;
+    for (final m in recent) {
+      final senderId = m['sender_id']?.toString() ?? '';
+      final speaker = (senderId == 'chatbot' || senderId == 'Aurex AI')
+          ? 'Aurex'
+          : (senderId == userEmail ? 'User' : 'User');
+      final raw = m['msg']?.toString() ?? '';
+      final type = m['type']?.toString() ?? 'message';
+      var text = MessageParser.extractDisplayPreview(raw, type: type)
+          .replaceAll(RegExp(r'\s+'), ' ')
+          .trim();
+      if (text.isEmpty) continue;
+      if (text.length > 140) {
+        text = '${text.substring(0, 140)}...';
+      }
+      final line = '$speaker: $text';
+      if (totalChars + line.length > 900) break;
+      lines.add(line);
+      totalChars += line.length;
+    }
+    return lines.join('\n');
   }
 
   Future<void> _refreshContactsQuietly() async {

@@ -19,7 +19,6 @@ class CallOverlay extends StatefulWidget {
 
 class _CallOverlayState extends State<CallOverlay>
     with SingleTickerProviderStateMixin {
-  bool _minimized = false;
   late final AnimationController _pulseController;
 
   @override
@@ -49,39 +48,41 @@ class _CallOverlayState extends State<CallOverlay>
       valueListenable: CallService.instance.session,
       builder: (context, state, _) {
         if (!state.isActive) {
-          if (_minimized) _minimized = false;
           return const SizedBox.shrink();
         }
 
         final renderers = CallService.instance.activeRemoteRenderers;
 
-        return Stack(
-          children: [
-            // Hidden 1x1 renderers so Web browsers play remote audio tracks.
-            if (renderers.isNotEmpty)
-              Positioned(
-                width: 1,
-                height: 1,
-                child: Opacity(
-                  opacity: 0.01,
-                  child: Row(
-                    children: renderers
-                        .map(
-                          (r) => SizedBox(
-                            width: 1,
-                            height: 1,
-                            child: RTCVideoView(r),
-                          ),
-                        )
-                        .toList(),
+        return ValueListenableBuilder<bool>(
+          valueListenable: CallService.instance.isMinimized,
+          builder: (_, minimized, _) => Stack(
+            children: [
+              // Hidden 1x1 renderers so Web browsers play remote audio tracks.
+              if (renderers.isNotEmpty)
+                Positioned(
+                  width: 1,
+                  height: 1,
+                  child: Opacity(
+                    opacity: 0.01,
+                    child: Row(
+                      children: renderers
+                          .map(
+                            (r) => SizedBox(
+                              width: 1,
+                              height: 1,
+                              child: RTCVideoView(r),
+                            ),
+                          )
+                          .toList(),
+                    ),
                   ),
                 ),
-              ),
-            if (_minimized && state.status != CallStatus.incomingRinging)
-              _buildMinimizedBanner(state)
-            else
-              _buildFullScreenCall(state),
-          ],
+              if (minimized && state.status != CallStatus.incomingRinging)
+                _buildMinimizedBanner(state)
+              else
+                _buildFullScreenCall(state),
+            ],
+          ),
         );
       },
     );
@@ -111,7 +112,7 @@ class _CallOverlayState extends State<CallOverlay>
             borderRadius: BorderRadius.circular(18),
             child: InkWell(
               borderRadius: BorderRadius.circular(18),
-              onTap: () => setState(() => _minimized = false),
+              onTap: () => CallService.instance.expandCall(),
               child: Padding(
                 padding: const EdgeInsets.symmetric(
                   horizontal: 12,
@@ -265,7 +266,7 @@ class _CallOverlayState extends State<CallOverlay>
                         if (!isIncoming)
                           _TopGlassIcon(
                             icon: Icons.keyboard_arrow_down_rounded,
-                            onTap: () => setState(() => _minimized = true),
+                            onTap: () => CallService.instance.minimizeCall(),
                           )
                         else
                           const SizedBox(width: 42),
@@ -310,7 +311,7 @@ class _CallOverlayState extends State<CallOverlay>
                           _TopGlassIcon(
                             icon: Icons.chat_bubble_outline_rounded,
                             iconSize: 19,
-                            onTap: () => setState(() => _minimized = true),
+                            onTap: () => CallService.instance.minimizeCall(),
                           )
                         else
                           const SizedBox(width: 42),
@@ -586,7 +587,7 @@ class _CallOverlayState extends State<CallOverlay>
                                           Colors.white.withValues(alpha: 0.13),
                                       onTap: () {
                                         HapticFeedback.selectionClick();
-                                        setState(() => _minimized = true);
+                                        CallService.instance.minimizeCall();
                                       },
                                     ),
                                   ],

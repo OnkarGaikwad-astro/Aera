@@ -833,9 +833,100 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
           ),
         ],
       ),
-      body: ValueListenableBuilder<Map<String, dynamic>>(
-        valueListenable: AppState.instance.contacts,
-        builder: (_, contactsData, _) {
+      body: Column(
+        children: [
+          ValueListenableBuilder<CallSessionState>(
+            valueListenable: CallService.instance.session,
+            builder: (_, callState, _) {
+              if (!callState.isActive ||
+                  callState.status == CallStatus.incomingRinging) {
+                return const SizedBox.shrink();
+              }
+              final m =
+                  (callState.elapsedSeconds ~/ 60).toString().padLeft(2, '0');
+              final s =
+                  (callState.elapsedSeconds % 60).toString().padLeft(2, '0');
+              final label = callState.isOnHold
+                  ? 'On hold'
+                  : (callState.status == CallStatus.connected
+                      ? '$m:$s'
+                      : (callState.status == CallStatus.connecting
+                          ? 'Connecting...'
+                          : 'Ringing...'));
+              final dotColor = callState.isOnHold
+                  ? const Color(0xFFFBBF24)
+                  : const Color(0xFF22C55E);
+              return Material(
+                color: const Color(0xFF0F2B20),
+                child: InkWell(
+                  onTap: () => CallService.instance.expandCall(),
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 8,
+                          height: 8,
+                          decoration: BoxDecoration(
+                            color: dotColor,
+                            shape: BoxShape.circle,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: Text(
+                            'Ongoing call • ${callState.title} • $label',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: GoogleFonts.exo2(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                        Text(
+                          'Tap to return',
+                          style: GoogleFonts.exo2(
+                            color: dotColor,
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () {
+                            HapticFeedback.mediumImpact();
+                            CallService.instance.endCall();
+                          },
+                          child: Container(
+                            padding: const EdgeInsets.all(5),
+                            decoration: const BoxDecoration(
+                              color: Color(0xFFE53935),
+                              shape: BoxShape.circle,
+                            ),
+                            child: const Icon(
+                              Icons.call_end_rounded,
+                              size: 14,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
+          Expanded(
+            child: ValueListenableBuilder<Map<String, dynamic>>(
+              valueListenable: AppState.instance.contacts,
+              builder: (_, contactsData, _) {
           final count = contactsData['contact_count'] as int?;
           final list = contactsData['contacts'];
 
@@ -1251,6 +1342,9 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
             ),
           );
         },
+      ),
+          ),
+        ],
       ),
     );
 

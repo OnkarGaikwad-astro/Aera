@@ -112,6 +112,11 @@ class CallService {
   final ValueNotifier<CallSessionState> session = ValueNotifier(
     const CallSessionState(),
   );
+  final ValueNotifier<bool> isMinimized = ValueNotifier(false);
+  final Map<String, Timer> _disconnectTimers = {};
+
+  void minimizeCall() => isMinimized.value = true;
+  void expandCall() => isMinimized.value = false;
 
   static const List<Map<String, dynamic>> _defaultIceServers = [
     {'urls': 'stun:stun.l.google.com:19302'},
@@ -373,8 +378,12 @@ class CallService {
 
   void _onCallCancelBroadcast(Map<String, dynamic> payload) {
     final callId = payload['call_id']?.toString() ?? '';
-    if (session.value.status == CallStatus.incomingRinging &&
-        (callId.isEmpty || callId == session.value.callId)) {
+    final cur = session.value;
+    if (!cur.isActive) return;
+    final matchesCall = callId.isEmpty || callId == cur.callId;
+    if (matchesCall && !cur.isGroup) {
+      _cleanupSession();
+    } else if (matchesCall && cur.status == CallStatus.incomingRinging) {
       _cleanupSession();
     }
   }
@@ -580,9 +589,7 @@ class CallService {
     final current = session.value;
     if (!current.isActive) return;
 
-    if (current.status == CallStatus.outgoingRinging &&
-        !current.isGroup &&
-        current.chatId.contains('__')) {
+    if (!current.isGroup && current.chatId.contains('__')) {
       final parts = current.chatId.split('__');
       final peer = parts.firstWhere((e) => e != _myEmail, orElse: () => '');
       if (peer.isNotEmpty) {
@@ -750,7 +757,8 @@ class CallService {
           event: 'call_decline',
           callback: (payload) {
             if (!session.value.isGroup &&
-                session.value.status == CallStatus.outgoingRinging) {
+                (session.value.status == CallStatus.outgoingRinging ||
+                    session.value.status == CallStatus.connecting)) {
               _cleanupSession();
             }
           },
@@ -867,15 +875,24 @@ class CallService {
       setDebug('ICE: $label');
       if (state == RTCIceConnectionState.RTCIceConnectionStateConnected ||
           state == RTCIceConnectionState.RTCIceConnectionStateCompleted) {
+        _disconnectTimers.remove(peerEmail)?.cancel();
         _markConnected();
+      } else if (state ==
+          RTCIceConnectionState.RTCIceConnectionStateDisconnected) {
+        _disconnectTimers.remove(peerEmail)?.cancel();
+        _disconnectTimers[peerEmail] = Timer(const Duration(seconds: 5), () {
+          _disconnectTimers.remove(peerEmail);
+          _removePeer(peerEmail);
+        });
       } else if (state == RTCIceConnectionState.RTCIceConnectionStateFailed) {
-        // Attempt ICE restart if this side is initiator before giving up.
+        _disconnectTimers.remove(peerEmail)?.cancel();
         if (_myEmail.compareTo(peerEmail) < 0) {
           _createOfferFor(peerEmail, iceRestart: true);
         } else {
           _removePeer(peerEmail);
         }
       } else if (state == RTCIceConnectionState.RTCIceConnectionStateClosed) {
+        _disconnectTimers.remove(peerEmail)?.cancel();
         _removePeer(peerEmail);
       }
     };
@@ -1061,9 +1078,12 @@ class CallService {
     _participantsMap.remove(peerEmail);
     _syncParticipants();
 
-    // End 1-to-1 call automatically if the other user left.
+    _disconnectTimers.remove(peerEmail)?.cancel();
+
+    // End 1-to-1 call automatically if the other user left or disconnected.
     if (!session.value.isGroup &&
-        session.value.status == CallStatus.connected &&
+        (session.value.status == CallStatus.connected ||
+            session.value.status == CallStatus.connecting) &&
         _peers.isEmpty) {
       await _cleanupSession();
     }
@@ -1102,6 +1122,11 @@ class CallService {
 
   Future<void> _cleanupSession() async {
     unawaited(NotificationService.instance.cancelIncomingCallNotification());
+    isMinimized.value = false;
+    for (final t in _disconnectTimers.values) {
+      t.cancel();
+    }
+    _disconnectTimers.clear();
     _callTimer?.cancel();
     _callTimer = null;
     _ringTimeoutTimer?.cancel();
