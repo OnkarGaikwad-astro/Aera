@@ -224,19 +224,26 @@ Future<void> _showIncomingCallNotification(
       timeoutAfter: 45000,
       playSound: true,
       enableVibration: true,
-      color: kPrimaryVariant,
+      vibrationPattern: Int64List.fromList([0, 900, 600, 900, 600]),
+      audioAttributesUsage: AudioAttributesUsage.notificationRingtone,
+      additionalFlags: Int32List.fromList([4]), // FLAG_INSISTENT (loop ring)
+      color: const Color(0xFF0E1D3B),
+      colorized: true,
       largeIcon: avatarBitmap,
+      subText: isGroup ? 'Group Voice Call' : 'Aera Voice Call',
       actions: const [
         AndroidNotificationAction(
           'decline_call',
           'Decline',
           cancelNotification: true,
+          titleColor: Color(0xFFEF4444),
         ),
         AndroidNotificationAction(
           'accept_call',
           'Accept',
           showsUserInterface: true,
           cancelNotification: true,
+          titleColor: Color(0xFF22C55E),
         ),
       ],
     ),
@@ -430,6 +437,13 @@ class NotificationService {
     if (kIsWeb) return;
     try {
       await _plugin.cancel(kIncomingCallNotificationId);
+    } catch (_) {}
+  }
+
+  Future<void> showIncomingCallPopup(Map<String, dynamic> data) async {
+    if (kIsWeb) return;
+    try {
+      await _showIncomingCallNotification(_plugin, data);
     } catch (_) {}
   }
 

@@ -6,6 +6,7 @@ import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/notification_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter/widgets.dart';
 import 'package:flutter_webrtc/flutter_webrtc.dart';
 import 'package:http/http.dart' as http;
 import 'package:permission_handler/permission_handler.dart';
@@ -221,6 +222,11 @@ class CallService {
       isGroup: isGroup,
       pendingIncomingPayload: Map<String, dynamic>.from(payload),
     );
+
+    if (!kIsWeb &&
+        WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+      unawaited(NotificationService.instance.showIncomingCallPopup(payload));
+    }
 
     _startRingTimeout();
   }
