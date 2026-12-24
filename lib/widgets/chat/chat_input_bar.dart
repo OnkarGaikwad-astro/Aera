@@ -374,6 +374,7 @@ class ChatInputBar extends StatelessWidget {
   final bool showMediaAndMention;
   final ValueChanged<String> onChanged;
   final VoidCallback onSend;
+  final VoidCallback? onLongPressSend;
   final VoidCallback? onPickImage;
   final VoidCallback? onInsertMention;
 
@@ -383,6 +384,7 @@ class ChatInputBar extends StatelessWidget {
     required this.hintText,
     required this.onChanged,
     required this.onSend,
+    this.onLongPressSend,
     this.focusNode,
     this.showMediaAndMention = true,
     this.onPickImage,
@@ -465,24 +467,32 @@ class ChatInputBar extends StatelessWidget {
                 ),
               ),
               const SizedBox(width: 7),
-              Container(
-                height: 50,
-                width: 50,
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(25),
-                  color: const Color.fromARGB(255, 59, 148, 181),
-                ),
-                child: IconButton(
-                  onPressed: () {
-                    if (AppState.instance.hapticsEnabled.value) {
-                      HapticFeedback.selectionClick();
-                    }
-                    onSend();
-                  },
-                  icon: const Icon(
-                    Icons.send_rounded,
-                    size: 25,
-                    color: Colors.white,
+              GestureDetector(
+                onLongPress: onLongPressSend == null
+                    ? null
+                    : () {
+                        HapticFeedback.mediumImpact();
+                        onLongPressSend!();
+                      },
+                child: Container(
+                  height: 50,
+                  width: 50,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(25),
+                    color: const Color.fromARGB(255, 59, 148, 181),
+                  ),
+                  child: IconButton(
+                    onPressed: () {
+                      if (AppState.instance.hapticsEnabled.value) {
+                        HapticFeedback.selectionClick();
+                      }
+                      onSend();
+                    },
+                    icon: const Icon(
+                      Icons.send_rounded,
+                      size: 25,
+                      color: Colors.white,
+                    ),
                   ),
                 ),
               ),

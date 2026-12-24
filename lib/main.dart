@@ -6,6 +6,7 @@ import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/call_service.dart';
 import 'package:aera/core/services/notification_service.dart';
+import 'package:aera/core/services/scheduled_message_service.dart';
 import 'package:aera/core/services/share_intent_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
@@ -115,6 +116,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
     SyncQueueService.instance.startAutoRetry();
     VanishService.instance.startSweepTimer();
+    ScheduledMessageService.instance.startTimer();
     if (!kIsWeb) {
       ShareIntentService.instance.initialize();
     }
@@ -144,6 +146,8 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (!AuthService.instance.isLoggedIn) return;
     if (state == AppLifecycleState.resumed) {
+      VanishService.instance.sweepNow();
+      ScheduledMessageService.instance.dispatchDue();
       chatApi.setOnline();
       SyncQueueService.instance.flushQueue();
       _refreshAllChats();

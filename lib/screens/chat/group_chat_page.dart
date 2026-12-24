@@ -7,6 +7,7 @@ import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/call_service.dart';
 import 'package:aera/core/services/media_service.dart';
 import 'package:aera/core/services/notification_service.dart';
+import 'package:aera/core/services/scheduled_message_service.dart';
 import 'package:aera/core/services/sound_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
@@ -16,6 +17,7 @@ import 'package:aera/screens/contacts/group_info_page.dart';
 import 'package:aera/widgets/chat/chat_date_separator.dart';
 import 'package:aera/widgets/chat/chat_input_bar.dart';
 import 'package:aera/widgets/chat/message_bubble.dart';
+import 'package:aera/widgets/chat/schedule_message_sheet.dart';
 import 'package:aera/widgets/chat/semantic_search_sheet.dart';
 import 'package:aera/widgets/chat/typing_indicator.dart';
 import 'package:aera/widgets/common/wallpaper_background.dart';
@@ -895,6 +897,27 @@ class _GroupChatPageState extends State<GroupChatPage>
           ),
           actions: [
             IconButton(
+              tooltip: 'Live Type & Draw',
+              onPressed: () {
+                final grp = AppState.instance.findContactById(widget.chatId);
+                final grpName = grp?['name']?.toString() ?? 'Group';
+                final grpPic = grp?['profile_pic']?.toString() ??
+                    AppConstants.defaultAvatarUrl;
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => LiveTypePage(
+                      chatId: widget.chatId,
+                      title: grpName,
+                      avatarUrl: grpPic,
+                      isGroup: true,
+                    ),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.sync_alt_rounded, size: 21),
+            ),
+            IconButton(
               tooltip: 'Group Voice Call',
               onPressed: () async {
                 HapticFeedback.selectionClick();
@@ -948,12 +971,10 @@ class _GroupChatPageState extends State<GroupChatPage>
                 } else if (value == 'select') {
                   _enterSelectionMode();
                 } else if (value == 'live_type') {
-                  final grp = AppState.instance.contacts.value[widget.chatId];
-                  final grpName =
-                      (grp is Map ? grp['name']?.toString() : null) ?? 'Group';
-                  final grpPic =
-                      (grp is Map ? grp['profile_pic']?.toString() : null) ??
-                          AppConstants.defaultAvatarUrl;
+                  final grp = AppState.instance.findContactById(widget.chatId);
+                  final grpName = grp?['name']?.toString() ?? 'Group';
+                  final grpPic = grp?['profile_pic']?.toString() ??
+                      AppConstants.defaultAvatarUrl;
                   Navigator.push(
                     context,
                     MaterialPageRoute(
@@ -1215,6 +1236,59 @@ class _GroupChatPageState extends State<GroupChatPage>
               children: [
                 Column(
                   children: [
+                    ValueListenableBuilder<List<Map<String, dynamic>>>(
+                      valueListenable: ScheduledMessageService.instance.items,
+                      builder: (_, _, _) {
+                        final sched = ScheduledMessageService.instance
+                            .forChat(widget.chatId);
+                        if (sched.isEmpty) return const SizedBox.shrink();
+                        final firstMs =
+                            (sched.first['scheduled_at_ms'] as num?)?.toInt() ??
+                                0;
+                        return InkWell(
+                          onTap: () => showScheduledMessagesListSheet(
+                            context,
+                            chatId: widget.chatId,
+                          ),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 7,
+                            ),
+                            color: const Color(0xFF132240),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.schedule_send_rounded,
+                                  size: 15,
+                                  color: kAccent,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    '${sched.length} scheduled • ${ScheduledMessageService.formatWhen(firstMs)}',
+                                    style: GoogleFonts.exo2(
+                                      fontSize: 12,
+                                      color: kTextPrimary,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  'Manage',
+                                  style: GoogleFonts.exo2(
+                                    fontSize: 12,
+                                    color: kAccent,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                     const SizedBox(height: 12),
                     Expanded(
                       child: messages.isEmpty
@@ -1345,6 +1419,7 @@ class _GroupChatPageState extends State<GroupChatPage>
                       label: _typingSummary,
                       avatarSources: _typingAvatarSources,
                     ),
+                    ScheduledMessagesInChat(chatId: widget.chatId),
                     const SizedBox(height: 69),
                   ],
                 ),
@@ -1412,6 +1487,45 @@ class _GroupChatPageState extends State<GroupChatPage>
                     hintText: 'Send across galaxy . . .',
                     onChanged: _onTypingChanged,
                     onSend: _handleSend,
+                    onLongPressSend: () {
+                      final draft = _msgController.text.trim();
+                      if (draft.isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Type a message first to schedule it'),
+                            duration: Duration(seconds: 2),
+                          ),
+                        );
+                        return;
+                      }
+                      showScheduleMessageSheet(
+                        context,
+                        messageText: draft,
+                        onSchedule: (when) async {
+                          final messenger = ScaffoldMessenger.of(context);
+                          _msgController.clear();
+                          setState(() => _draftText = '');
+                          await ScheduledMessageService.instance
+                              .scheduleMessage(
+                            chatId: widget.chatId,
+                            senderEmail: _myEmail,
+                            groupName: _groupName,
+                            isGroup: true,
+                            msg: draft,
+                            scheduledAt: when,
+                          );
+                          if (!mounted) return;
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Scheduled: ${ScheduledMessageService.formatWhen(when.millisecondsSinceEpoch)}',
+                              ),
+                              duration: const Duration(seconds: 2),
+                            ),
+                          );
+                        },
+                      );
+                    },
                     onPickImage: _pickImages,
                     onInsertMention: () {
                       HapticFeedback.heavyImpact();

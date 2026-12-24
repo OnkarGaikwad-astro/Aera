@@ -63,9 +63,34 @@ class MessageBubble extends StatelessWidget {
     final String type = message['type']?.toString() ?? 'message';
     final String originalRawMsg = message['msg']?.toString() ?? '';
     final vanish = VanishService.tryUnwrap(originalRawMsg);
-    final String rawMsg = vanish != null
-        ? '${vanish.body}  ⏱${VanishService.formatRemaining(vanish.remainingSeconds)}'
-        : originalRawMsg;
+
+    if (vanish != null) {
+      return ValueListenableBuilder<int>(
+        valueListenable: VanishService.instance.tick,
+        builder: (_, _, _) => _buildBubbleFor(
+          context,
+          isSentByMe: isSentByMe,
+          type: type,
+          rawMsg:
+              '${vanish.body}  ⏱${VanishService.formatRemaining(vanish.remainingSeconds)}',
+        ),
+      );
+    }
+
+    return _buildBubbleFor(
+      context,
+      isSentByMe: isSentByMe,
+      type: type,
+      rawMsg: originalRawMsg,
+    );
+  }
+
+  Widget _buildBubbleFor(
+    BuildContext context, {
+    required bool isSentByMe,
+    required String type,
+    required String rawMsg,
+  }) {
 
     if (type == 'temp') {
       return _buildOptimisticBubble(context, rawMsg);

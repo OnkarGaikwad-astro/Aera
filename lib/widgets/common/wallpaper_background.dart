@@ -135,16 +135,28 @@ class _WallpaperBackgroundState extends State<WallpaperBackground> {
 
     if (bgImage == null) return widget.child;
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        bgImage,
-        ColoredBox(
-          color: (isDark ? const Color(0xFF070A14) : Colors.white)
-              .withValues(alpha: widget.scrimOpacity),
-        ),
-        widget.child,
-      ],
+    // Anchor the wallpaper to full viewport height so opening the keyboard
+    // never causes BoxFit.cover to rescale/zoom the image.
+    final fullHeight = MediaQuery.sizeOf(context).height;
+
+    return ClipRect(
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: fullHeight,
+            child: bgImage,
+          ),
+          ColoredBox(
+            color: (isDark ? const Color(0xFF070A14) : Colors.white)
+                .withValues(alpha: widget.scrimOpacity),
+          ),
+          widget.child,
+        ],
+      ),
     );
   }
 }

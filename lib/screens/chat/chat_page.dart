@@ -7,15 +7,18 @@ import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/call_service.dart';
 import 'package:aera/core/services/media_service.dart';
 import 'package:aera/core/services/notification_service.dart';
+import 'package:aera/core/services/scheduled_message_service.dart';
 import 'package:aera/core/services/sound_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
+import 'package:aera/core/services/vanish_service.dart';
 import 'package:aera/core/utils/message_parser.dart';
 import 'package:aera/screens/chat/live_type_page.dart';
 import 'package:aera/screens/contacts/contact_info_page.dart';
 import 'package:aera/widgets/chat/chat_date_separator.dart';
 import 'package:aera/widgets/chat/chat_input_bar.dart';
 import 'package:aera/widgets/chat/message_bubble.dart';
+import 'package:aera/widgets/chat/schedule_message_sheet.dart';
 import 'package:aera/widgets/chat/semantic_search_sheet.dart';
 import 'package:aera/widgets/chat/typing_indicator.dart';
 import 'package:aera/widgets/common/wallpaper_background.dart';
@@ -390,16 +393,109 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         imageUrls: quotedImg != null ? [quotedImg.imageUrl] : const [],
       );
     } else if (text.isNotEmpty) {
+      final vanishTtl = AppState.instance.getVanishSeconds(_chatId);
+      final encodedText =
+          vanishTtl > 0 ? VanishService.wrap(text, vanishTtl) : text;
       await SyncQueueService.instance.enqueueDirectMessage(
         chatId: _chatId,
         senderEmail: _myEmail,
         receiverId: widget.contactId,
-        msg: text,
+        msg: encodedText,
         type: 'message',
         aiPrompt: text.contains('@Aurex') ? text : null,
         useContextSearch: _isVecEnabled,
       );
     }
+  }
+
+  void _openVanishModeSheet() {
+    final c = AppThemeColors.of(context);
+    final current = AppState.instance.getVanishSeconds(_chatId);
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 38,
+              height: 4,
+              decoration: BoxDecoration(
+                color: c.border,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 4),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Vanish Mode',
+                  style: GoogleFonts.josefinSans(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: c.textPrimary,
+                  ),
+                ),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 10),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'New text messages auto-delete after the timer expires.',
+                  style: GoogleFonts.exo2(
+                    fontSize: 12.5,
+                    color: c.textSecondary,
+                  ),
+                ),
+              ),
+            ),
+            ...VanishService.presets.map((p) {
+              final selected = p.seconds == current;
+              return ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                leading: Icon(
+                  p.seconds == 0
+                      ? Icons.timer_off_outlined
+                      : Icons.timer_outlined,
+                  color: selected ? kAccent : c.textSecondary,
+                ),
+                title: Text(
+                  p.label,
+                  style: GoogleFonts.josefinSans(
+                    color: c.textPrimary,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+                subtitle: Text(
+                  p.desc,
+                  style: GoogleFonts.exo2(
+                    color: c.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+                trailing: selected
+                    ? const Icon(Icons.check_rounded, color: kAccent)
+                    : null,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  AppState.instance.setVanishSeconds(_chatId, p.seconds);
+                  Navigator.pop(ctx);
+                },
+              );
+            }),
+            const SizedBox(height: 10),
+          ],
+        ),
+      ),
+    );
   }
 
   Future<void> _refreshContacts() async {
@@ -914,6 +1010,29 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
           ),
           actions: [
             IconButton(
+              tooltip: 'Live Type & Draw',
+              onPressed: () {
+                final contact =
+                    AppState.instance.findContactById(widget.contactId);
+                final peerName =
+                    contact?['name']?.toString() ?? widget.contactId;
+                final peerPic = contact?['profile_pic']?.toString() ??
+                    AppConstants.defaultAvatarUrl;
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(
+                    builder: (_) => LiveTypePage(
+                      chatId: _chatId,
+                      title: peerName,
+                      avatarUrl: peerPic,
+                      isGroup: false,
+                    ),
+                  ),
+                );
+              },
+              icon: const Icon(Icons.sync_alt_rounded, size: 21),
+            ),
+            IconButton(
               tooltip: 'Voice Call',
               onPressed: () async {
                 HapticFeedback.selectionClick();
@@ -965,14 +1084,10 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   );
                 } else if (value == 'live_type') {
                   final contact =
-                      AppState.instance.contacts.value[widget.contactId];
-                  final peerName = (contact is Map
-                          ? contact['name']?.toString()
-                          : null) ??
-                      widget.contactId;
-                  final peerPic = (contact is Map
-                          ? contact['profile_pic']?.toString()
-                          : null) ??
+                      AppState.instance.findContactById(widget.contactId);
+                  final peerName =
+                      contact?['name']?.toString() ?? widget.contactId;
+                  final peerPic = contact?['profile_pic']?.toString() ??
                       AppConstants.defaultAvatarUrl;
                   Navigator.push(
                     context,
@@ -985,6 +1100,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       ),
                     ),
                   );
+                } else if (value == 'vanish') {
+                  _openVanishModeSheet();
                 } else if (value == 'wallpaper') {
                   showWallpaperPickerSheet(
                     context,
@@ -1061,6 +1178,30 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       const SizedBox(width: 10),
                       Text(
                         'Live Type & Draw',
+                        style: GoogleFonts.josefinSans(
+                          color: c.textPrimary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'vanish',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.timer_outlined,
+                        size: 18,
+                        color: AppState.instance.getVanishSeconds(_chatId) > 0
+                            ? kAccent
+                            : c.textPrimary,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        AppState.instance.getVanishSeconds(_chatId) > 0
+                            ? 'Vanish (${VanishService.formatTtl(AppState.instance.getVanishSeconds(_chatId))})'
+                            : 'Vanish Mode',
                         style: GoogleFonts.josefinSans(
                           color: c.textPrimary,
                           fontWeight: FontWeight.w500,
@@ -1244,6 +1385,109 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               children: [
                 Column(
                   children: [
+                    ValueListenableBuilder<Map<String, int>>(
+                      valueListenable: AppState.instance.vanishTimers,
+                      builder: (_, _, _) {
+                        final ttl = AppState.instance.getVanishSeconds(_chatId);
+                        if (ttl <= 0) return const SizedBox.shrink();
+                        return Container(
+                          width: double.infinity,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 7,
+                          ),
+                          color: const Color(0xFF152546),
+                          child: Row(
+                            children: [
+                              const Icon(
+                                Icons.timer_outlined,
+                                size: 15,
+                                color: kAccent,
+                              ),
+                              const SizedBox(width: 8),
+                              Expanded(
+                                child: Text(
+                                  'Vanish mode on • disappears in ${VanishService.formatTtl(ttl)}',
+                                  style: GoogleFonts.exo2(
+                                    fontSize: 12,
+                                    color: kTextPrimary,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                              GestureDetector(
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  AppState.instance
+                                      .setVanishSeconds(_chatId, 0);
+                                },
+                                child: Text(
+                                  'Turn off',
+                                  style: GoogleFonts.exo2(
+                                    fontSize: 12,
+                                    color: kAccent,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                    ValueListenableBuilder<List<Map<String, dynamic>>>(
+                      valueListenable: ScheduledMessageService.instance.items,
+                      builder: (_, _, _) {
+                        final sched =
+                            ScheduledMessageService.instance.forChat(_chatId);
+                        if (sched.isEmpty) return const SizedBox.shrink();
+                        final firstMs =
+                            (sched.first['scheduled_at_ms'] as num?)?.toInt() ??
+                                0;
+                        return InkWell(
+                          onTap: () => showScheduledMessagesListSheet(
+                            context,
+                            chatId: _chatId,
+                          ),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 7,
+                            ),
+                            color: const Color(0xFF132240),
+                            child: Row(
+                              children: [
+                                const Icon(
+                                  Icons.schedule_send_rounded,
+                                  size: 15,
+                                  color: kAccent,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    '${sched.length} scheduled • ${ScheduledMessageService.formatWhen(firstMs)}',
+                                    style: GoogleFonts.exo2(
+                                      fontSize: 12,
+                                      color: kTextPrimary,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                                Text(
+                                  'Manage',
+                                  style: GoogleFonts.exo2(
+                                    fontSize: 12,
+                                    color: kAccent,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                     const SizedBox(height: 12),
                     Expanded(
                       child: messages.isEmpty
@@ -1379,6 +1623,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                         if (_aurexTyping) 'asset:assets/images/ai.png',
                       ],
                     ),
+                    ScheduledMessagesInChat(chatId: _chatId),
                     const SizedBox(height: 69),
                   ],
                 ),
@@ -1446,6 +1691,44 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     hintText: 'Message...',
                     onChanged: _onTypingChanged,
                     onSend: _handleSend,
+                    onLongPressSend: () {
+                      final draft = _msgController.text.trim();
+                      if (draft.isEmpty) {
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          const SnackBar(
+                            content: Text('Type a message first to schedule it'),
+                            duration: Duration(seconds: 2),
+                          ),
+                        );
+                        return;
+                      }
+                      showScheduleMessageSheet(
+                        context,
+                        messageText: draft,
+                        onSchedule: (when) async {
+                          final messenger = ScaffoldMessenger.of(context);
+                          _msgController.clear();
+                          setState(() => _draftText = '');
+                          await ScheduledMessageService.instance
+                              .scheduleMessage(
+                            chatId: _chatId,
+                            senderEmail: _myEmail,
+                            receiverId: widget.contactId,
+                            msg: draft,
+                            scheduledAt: when,
+                          );
+                          if (!mounted) return;
+                          messenger.showSnackBar(
+                            SnackBar(
+                              content: Text(
+                                'Scheduled: ${ScheduledMessageService.formatWhen(when.millisecondsSinceEpoch)}',
+                              ),
+                              duration: const Duration(seconds: 2),
+                            ),
+                          );
+                        },
+                      );
+                    },
                     onPickImage: _pickImages,
                     onInsertMention: () {
                       HapticFeedback.heavyImpact();

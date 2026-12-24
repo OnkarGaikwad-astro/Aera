@@ -3,6 +3,7 @@ import 'dart:convert';
 
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
+import 'package:flutter/foundation.dart';
 
 class VanishPayload {
   final String body;
@@ -31,6 +32,7 @@ class VanishService {
   static final VanishService instance = VanishService._();
 
   Timer? _sweepTimer;
+  final ValueNotifier<int> tick = ValueNotifier<int>(0);
 
   static const List<({int seconds, String label, String desc})> presets = [
     (seconds: 0, label: 'Off', desc: 'Messages stay in chat permanently'),
@@ -85,10 +87,20 @@ class VanishService {
 
   void startSweepTimer() {
     _sweepTimer?.cancel();
+    sweepNow();
     _sweepTimer = Timer.periodic(
-      const Duration(seconds: 2),
-      (_) => _sweepExpiredMessages(),
+      const Duration(seconds: 1),
+      (_) {
+        tick.value = tick.value + 1;
+        _sweepExpiredMessages();
+      },
     );
+  }
+
+  /// Runs an immediate expiry sweep (e.g. on app startup or resume from background).
+  void sweepNow() {
+    tick.value = tick.value + 1;
+    _sweepExpiredMessages();
   }
 
   void stopSweepTimer() {
@@ -129,10 +141,7 @@ class VanishService {
           unawaited(
             chatApi
                 .deleteSingleMessage(chatId, id)
-                .catchError((_) {})
-                .whenComplete(
-                  () => AppState.instance.clearPendingDeletes(chatId, [id]),
-                ),
+                .catchError((_) {}),
           );
         }
       }
