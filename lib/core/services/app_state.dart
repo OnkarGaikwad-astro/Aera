@@ -54,6 +54,12 @@ class AppState {
   final ValueNotifier<int> ringTimeoutSeconds = ValueNotifier<int>(45);
   final ValueNotifier<String> callQualityMode =
       ValueNotifier<String>('balanced');
+  final ValueNotifier<String> homeBackground = ValueNotifier<String>('');
+  final ValueNotifier<String> liveBackground = ValueNotifier<String>('');
+  final ValueNotifier<Map<String, String>> chatBackgrounds =
+      ValueNotifier<Map<String, String>>({});
+  final ValueNotifier<Map<String, int>> vanishTimers =
+      ValueNotifier<Map<String, int>>({});
   final ValueNotifier<Set<String>> pinnedChatIds =
       ValueNotifier<Set<String>>({});
   final ValueNotifier<Set<String>> mutedChatIds =
@@ -95,6 +101,20 @@ class AppState {
         (themeBox.get('ringTimeoutSeconds') as int?) ?? 45;
     callQualityMode.value =
         (themeBox.get('callQualityMode') as String?) ?? 'balanced';
+    homeBackground.value = (themeBox.get('homeBackground') as String?) ?? '';
+    liveBackground.value = (themeBox.get('liveBackground') as String?) ?? '';
+    final rawChatBgs = themeBox.get('chatBackgrounds');
+    if (rawChatBgs is Map) {
+      chatBackgrounds.value = rawChatBgs.map(
+        (k, v) => MapEntry(k.toString(), v.toString()),
+      );
+    }
+    final rawVanish = themeBox.get('vanishTimers');
+    if (rawVanish is Map) {
+      vanishTimers.value = rawVanish.map(
+        (k, v) => MapEntry(k.toString(), (v as num?)?.toInt() ?? 0),
+      );
+    }
     final rawPinned = themeBox.get('pinnedChats');
     if (rawPinned is List) {
       pinnedChatIds.value = rawPinned.map((e) => e.toString()).toSet();
@@ -313,6 +333,58 @@ class AppState {
   void setCallQualityMode(String value) {
     callQualityMode.value = value;
     Hive.box(AppConstants.hiveBoxTheme).put('callQualityMode', value);
+  }
+
+  void setHomeBackground(String value) {
+    homeBackground.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('homeBackground', value);
+  }
+
+  void setLiveBackground(String value) {
+    liveBackground.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('liveBackground', value);
+  }
+
+  void setChatBackground(String chatId, String value) {
+    final next = Map<String, String>.from(chatBackgrounds.value);
+    if (value.isEmpty) {
+      next.remove(chatId);
+    } else {
+      next[chatId] = value;
+    }
+    chatBackgrounds.value = next;
+    Hive.box(AppConstants.hiveBoxTheme).put('chatBackgrounds', next);
+  }
+
+  void setDefaultChatBackground(String value) =>
+      setChatBackground('__default__', value);
+
+  String getDefaultChatBackground() =>
+      chatBackgrounds.value['__default__'] ?? '';
+
+  String getEffectiveChatBackground(String chatId) {
+    final map = chatBackgrounds.value;
+    final perChat = map[chatId];
+    if (perChat != null && perChat.isNotEmpty) return perChat;
+    return map['__default__'] ?? '';
+  }
+
+  String getEffectiveLiveBackground(String chatId) {
+    if (liveBackground.value.isNotEmpty) return liveBackground.value;
+    return getEffectiveChatBackground(chatId);
+  }
+
+  int getVanishSeconds(String chatId) => vanishTimers.value[chatId] ?? 0;
+
+  void setVanishSeconds(String chatId, int seconds) {
+    final next = Map<String, int>.from(vanishTimers.value);
+    if (seconds <= 0) {
+      next.remove(chatId);
+    } else {
+      next[chatId] = seconds;
+    }
+    vanishTimers.value = next;
+    Hive.box(AppConstants.hiveBoxTheme).put('vanishTimers', next);
   }
 
   bool isChatPinned(String chatId) => pinnedChatIds.value.contains(chatId);

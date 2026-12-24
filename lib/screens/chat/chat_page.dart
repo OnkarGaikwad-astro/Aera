@@ -18,6 +18,8 @@ import 'package:aera/widgets/chat/chat_input_bar.dart';
 import 'package:aera/widgets/chat/message_bubble.dart';
 import 'package:aera/widgets/chat/semantic_search_sheet.dart';
 import 'package:aera/widgets/chat/typing_indicator.dart';
+import 'package:aera/widgets/common/wallpaper_background.dart';
+import 'package:aera/widgets/common/wallpaper_picker_sheet.dart';
 import 'package:aera/widgets/message_tile.dart';
 import 'package:aera/widgets/online_buddy_badge.dart';
 import 'package:aera/widgets/user_avatar.dart';
@@ -983,6 +985,15 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       ),
                     ),
                   );
+                } else if (value == 'wallpaper') {
+                  showWallpaperPickerSheet(
+                    context,
+                    title: 'Chat Wallpaper',
+                    currentValue:
+                        AppState.instance.getEffectiveChatBackground(_chatId),
+                    onSelected: (val) =>
+                        AppState.instance.setChatBackground(_chatId, val),
+                  );
                 } else if (value == 'search') {
                   showSemanticSearchSheet(
                     context,
@@ -1050,6 +1061,26 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       const SizedBox(width: 10),
                       Text(
                         'Live Type & Draw',
+                        style: GoogleFonts.josefinSans(
+                          color: c.textPrimary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'wallpaper',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.wallpaper_rounded,
+                        size: 18,
+                        color: c.textPrimary,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Chat Wallpaper',
                         style: GoogleFonts.josefinSans(
                           color: c.textPrimary,
                           fontWeight: FontWeight.w500,
@@ -1199,7 +1230,12 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             ),
           ],
         ),
-        body: ValueListenableBuilder<Map<String, dynamic>>(
+        body: ValueListenableBuilder<Map<String, String>>(
+          valueListenable: AppState.instance.chatBackgrounds,
+          builder: (_, _, _) => WallpaperBackground(
+            value: AppState.instance.getEffectiveChatBackground(_chatId),
+            scrimOpacity: 0.42,
+            child: ValueListenableBuilder<Map<String, dynamic>>(
           valueListenable: AppState.instance.allChats,
           builder: (_, _, _) {
             final messages = AppState.instance.getChatMessages(_chatId);
@@ -1426,6 +1462,8 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               ],
             );
           },
+        ),
+        ),
         ),
       ),
       ),

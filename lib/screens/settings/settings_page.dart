@@ -6,6 +6,7 @@ import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
 import 'package:aera/screens/auth/login_page.dart';
 import 'package:aera/screens/settings/about_developer_page.dart';
+import 'package:aera/widgets/common/wallpaper_picker_sheet.dart';
 import 'package:aera/widgets/user_avatar.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
@@ -342,6 +343,13 @@ class _SettingsPageState extends State<SettingsPage> {
       ),
     );
     return result == true;
+  }
+
+  String _bgLabel(String val) {
+    if (val.isEmpty) return 'Default theme';
+    if (val.startsWith('img:')) return 'Custom image';
+    if (val.startsWith('asset:')) return 'Planet photo';
+    return val.replaceFirst('preset:', '').replaceAll('_', ' ');
   }
 
   void _showChoiceSheet<T>({
@@ -917,6 +925,59 @@ class _SettingsPageState extends State<SettingsPage> {
                   subtitle: 'Subtle vibration on taps and gestures',
                   value: haptics,
                   onChanged: AppState.instance.setHapticsEnabled,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          _SettingsGroup(
+            title: 'Wallpapers & Backgrounds',
+            children: [
+              ValueListenableBuilder<String>(
+                valueListenable: AppState.instance.homeBackground,
+                builder: (_, val, _) => _TapSettingTile(
+                  icon: Icons.home_outlined,
+                  title: 'Home Screen Background',
+                  subtitle: _bgLabel(val),
+                  onTap: () => showWallpaperPickerSheet(
+                    context,
+                    title: 'Home Screen Background',
+                    currentValue: val,
+                    onSelected: AppState.instance.setHomeBackground,
+                  ),
+                ),
+              ),
+              const _GroupDivider(),
+              ValueListenableBuilder<Map<String, String>>(
+                valueListenable: AppState.instance.chatBackgrounds,
+                builder: (_, _, _) {
+                  final val = AppState.instance.getDefaultChatBackground();
+                  return _TapSettingTile(
+                    icon: Icons.wallpaper_rounded,
+                    title: 'Default Chat Background',
+                    subtitle: _bgLabel(val),
+                    onTap: () => showWallpaperPickerSheet(
+                      context,
+                      title: 'Default Chat Background',
+                      currentValue: val,
+                      onSelected: AppState.instance.setDefaultChatBackground,
+                    ),
+                  );
+                },
+              ),
+              const _GroupDivider(),
+              ValueListenableBuilder<String>(
+                valueListenable: AppState.instance.liveBackground,
+                builder: (_, val, _) => _TapSettingTile(
+                  icon: Icons.draw_outlined,
+                  title: 'Live Type & Draw Background',
+                  subtitle: _bgLabel(val),
+                  onTap: () => showWallpaperPickerSheet(
+                    context,
+                    title: 'Live Type & Draw Background',
+                    currentValue: val,
+                    onSelected: AppState.instance.setLiveBackground,
+                  ),
                 ),
               ),
             ],

@@ -1,16 +1,22 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:ui';
 
 import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/constants/app_constants.dart';
+import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/utils/message_parser.dart';
+import 'package:aera/widgets/common/wallpaper_background.dart';
+import 'package:aera/widgets/common/wallpaper_picker_sheet.dart';
 import 'package:aera/widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:google_fonts/google_fonts.dart';
+import 'package:http/http.dart' as http;
+import 'package:lottie/lottie.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 class _PeerLiveState {
@@ -120,6 +126,7 @@ class _LiveTypePageState extends State<LiveTypePage> {
 
   bool _isDrawMode = false;
   bool _isSending = false;
+  bool _sentInviteNotification = false;
   int _selectedColor = 0xFF4ABDF1;
   double _selectedWidth = 4.5;
   bool _isEraser = false;
@@ -147,6 +154,7 @@ class _LiveTypePageState extends State<LiveTypePage> {
   @override
   void initState() {
     super.initState();
+    _myFocusNode.addListener(_onFocusChanged);
     _cursorTimer = Timer.periodic(const Duration(milliseconds: 550), (_) {
       if (!mounted) return;
       if (!_isDrawMode && _peers.values.any((p) => p.isTyping)) {
@@ -158,9 +166,14 @@ class _LiveTypePageState extends State<LiveTypePage> {
     _connectChannel();
   }
 
+  void _onFocusChanged() {
+    if (mounted) setState(() {});
+  }
+
   @override
   void dispose() {
     _cursorTimer?.cancel();
+    _myFocusNode.removeListener(_onFocusChanged);
     _myController.dispose();
     _myFocusNode.dispose();
     if (_channel != null) {
@@ -376,7 +389,73 @@ class _LiveTypePageState extends State<LiveTypePage> {
     return peer;
   }
 
+  Future<void> _notifyPeerIfNeeded({required bool isDrawing}) async {
+    if (_sentInviteNotification || _peers.isNotEmpty || _myEmail.isEmpty) {
+      return;
+    }
+    _sentInviteNotification = true;
+
+    final bodyText = isDrawing
+        ? '$_myName started Live Draw — tap to join'
+        : '$_myName started Live Type — tap to join';
+    final extraData = {
+      'event': 'live_type_invite',
+      'chat_id': widget.chatId,
+      'is_group': widget.isGroup.toString(),
+      'sender_id': _myEmail,
+      'sender_name': _myName,
+      'sender_pic': _myAvatar,
+    };
+
+    try {
+      if (widget.isGroup) {
+        await http.post(
+          Uri.parse(AppConstants.notificationServerUrl),
+          headers: {'Content-Type': 'application/json'},
+          body: jsonEncode({
+            'topic': widget.chatId,
+            'title': widget.title,
+            'body': bodyText,
+            'send_id': widget.chatId,
+            'chat_id': widget.chatId,
+            'sender_id': _myEmail,
+            'sender_name': _myName,
+            'sender_pic': widget.avatarUrl,
+            'extra_data': extraData,
+          }),
+        );
+        return;
+      }
+
+      final peer = _resolvePeerEmail();
+      if (peer.isEmpty) return;
+      final tokens = await chatApi.getUserTokens(peer);
+      await Future.wait(
+        tokens.map(
+          (tok) => http.post(
+            Uri.parse(AppConstants.notificationServerUrl),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'token': tok,
+              'title': _myName,
+              'body': bodyText,
+              'send_id': _myEmail,
+              'chat_id': widget.chatId,
+              'sender_id': _myEmail,
+              'sender_name': _myName,
+              'sender_pic': _myAvatar,
+              'extra_data': extraData,
+            }),
+          ),
+        ),
+      );
+    } catch (_) {}
+  }
+
   void _broadcastText(String text) {
+    if (text.trim().isNotEmpty) {
+      unawaited(_notifyPeerIfNeeded(isDrawing: false));
+    }
     _channel?.sendBroadcastMessage(
       event: 'live_text',
       payload: {
@@ -437,6 +516,7 @@ class _LiveTypePageState extends State<LiveTypePage> {
         'y': double.parse(ny.toStringAsFixed(4)),
       },
     );
+    unawaited(_notifyPeerIfNeeded(isDrawing: true));
   }
 
   void _onDrawUpdate(DragUpdateDetails details, Size size) {
@@ -608,10 +688,23 @@ class _LiveTypePageState extends State<LiveTypePage> {
         titleSpacing: 0,
         title: Row(
           children: [
-            UserAvatar(
-              imageUrl: widget.avatarUrl,
-              size: 36,
-              borderRadius: 11,
+            Container(
+              width: 38,
+              height: 38,
+              decoration: BoxDecoration(
+                color: c.isDark ? kPrimary : const Color(0xFFE7EEF9),
+                borderRadius: BorderRadius.circular(11),
+                border: Border.all(
+                  color: c.isDark ? kDivider : c.border,
+                  width: 1,
+                ),
+              ),
+              clipBehavior: Clip.antiAlias,
+              child: Lottie.asset(
+                'assets/lotties/Astronaut.json',
+                fit: BoxFit.contain,
+                repeat: true,
+              ),
             ),
             const SizedBox(width: 10),
             Expanded(
@@ -662,57 +755,78 @@ class _LiveTypePageState extends State<LiveTypePage> {
             ),
           ],
         ),
+        actions: [
+          IconButton(
+            tooltip: 'Background',
+            onPressed: () {
+              showWallpaperPickerSheet(
+                context,
+                title: 'Live Type & Draw Background',
+                currentValue: AppState.instance.liveBackground.value,
+                onSelected: AppState.instance.setLiveBackground,
+              );
+            },
+            icon: const Icon(Icons.wallpaper_rounded, size: 20),
+          ),
+        ],
         bottom: appBarDivider(context),
       ),
-      body: SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-          child: Column(
-            children: [
-              // Clean mode toggle: Type | Draw
-              Container(
-                padding: const EdgeInsets.all(4),
-                decoration: BoxDecoration(
-                  color: c.surface,
-                  borderRadius: BorderRadius.circular(14),
-                  border: Border.all(color: c.border, width: 1),
-                ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: _ModeTab(
-                        icon: Icons.keyboard_rounded,
-                        label: 'Type',
-                        selected: !_isDrawMode,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          setState(() => _isDrawMode = false);
-                        },
-                      ),
+      body: ValueListenableBuilder<String>(
+        valueListenable: AppState.instance.liveBackground,
+        builder: (_, _, _) => WallpaperBackground(
+          value: AppState.instance.getEffectiveLiveBackground(widget.chatId),
+          scrimOpacity: 0.45,
+          child: SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+              child: Column(
+                children: [
+                  // Clean mode toggle: Type | Draw
+                  Container(
+                    padding: const EdgeInsets.all(4),
+                    decoration: BoxDecoration(
+                      color: c.surface,
+                      borderRadius: BorderRadius.circular(14),
+                      border: Border.all(color: c.border, width: 1),
                     ),
-                    const SizedBox(width: 4),
-                    Expanded(
-                      child: _ModeTab(
-                        icon: Icons.draw_rounded,
-                        label: 'Draw',
-                        selected: _isDrawMode,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          FocusScope.of(context).unfocus();
-                          setState(() => _isDrawMode = true);
-                        },
-                      ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _ModeTab(
+                            icon: Icons.keyboard_rounded,
+                            label: 'Type',
+                            selected: !_isDrawMode,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(() => _isDrawMode = false);
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                        Expanded(
+                          child: _ModeTab(
+                            icon: Icons.draw_rounded,
+                            label: 'Draw',
+                            selected: _isDrawMode,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              FocusScope.of(context).unfocus();
+                              setState(() => _isDrawMode = true);
+                            },
+                          ),
+                        ),
+                      ],
                     ),
-                  ],
-                ),
+                  ),
+                  const SizedBox(height: 12),
+                  Expanded(
+                    child: _isDrawMode
+                        ? _buildDrawView(c)
+                        : _buildTypeView(c, peerList),
+                  ),
+                ],
               ),
-              const SizedBox(height: 12),
-              Expanded(
-                child: _isDrawMode
-                    ? _buildDrawView(c)
-                    : _buildTypeView(c, peerList),
-              ),
-            ],
+            ),
           ),
         ),
       ),
@@ -720,7 +834,13 @@ class _LiveTypePageState extends State<LiveTypePage> {
   }
 
   Widget _buildDrawView(AppThemeColors c) {
-    final canvasBg = c.isDark ? const Color(0xFF0C1324) : Colors.white;
+    final hasBg =
+        AppState.instance.getEffectiveLiveBackground(widget.chatId).isNotEmpty;
+    final canvasBg = hasBg
+        ? (c.isDark
+            ? const Color(0xFF0A0F1C).withValues(alpha: 0.45)
+            : Colors.white.withValues(alpha: 0.72))
+        : (c.isDark ? const Color(0xFF0C1324) : Colors.white);
     final hasMyStroke = _strokes.any((s) => s.owner == _myEmail);
 
     return Column(
@@ -753,7 +873,6 @@ class _LiveTypePageState extends State<LiveTypePage> {
                           CustomPaint(
                             painter: _LiveCanvasPainter(
                               strokes: _strokes,
-                              canvasBg: canvasBg,
                             ),
                           ),
                           if (_strokes.isEmpty)
@@ -1234,19 +1353,20 @@ class _ModeTab extends StatelessWidget {
 
 class _LiveCanvasPainter extends CustomPainter {
   final List<_DrawStroke> strokes;
-  final Color canvasBg;
 
   const _LiveCanvasPainter({
     required this.strokes,
-    required this.canvasBg,
   });
 
   @override
   void paint(Canvas canvas, Size size) {
+    final layerRect = Offset.zero & size;
+    canvas.saveLayer(layerRect, Paint());
     for (final s in strokes) {
       if (s.points.isEmpty) continue;
       final paint = Paint()
-        ..color = s.isEraser ? canvasBg : Color(s.colorValue)
+        ..blendMode = s.isEraser ? BlendMode.clear : BlendMode.srcOver
+        ..color = s.isEraser ? Colors.transparent : Color(s.colorValue)
         ..strokeWidth = s.width
         ..strokeCap = StrokeCap.round
         ..strokeJoin = StrokeJoin.round
@@ -1286,6 +1406,7 @@ class _LiveCanvasPainter extends CustomPainter {
       path.lineTo(last.dx * size.width, last.dy * size.height);
       canvas.drawPath(path, paint);
     }
+    canvas.restore();
   }
 
   @override
@@ -1317,12 +1438,16 @@ class _EmptyPeerCard extends StatelessWidget {
       child: Column(
         mainAxisAlignment: MainAxisAlignment.center,
         children: [
-          Icon(
-            connected ? Icons.edit_note_rounded : Icons.wifi_tethering_rounded,
-            size: 36,
-            color: c.isDark ? kAccent : kPrimaryVariant,
+          SizedBox(
+            width: 96,
+            height: 96,
+            child: Lottie.asset(
+              'assets/lotties/Astronaut.json',
+              fit: BoxFit.contain,
+              repeat: true,
+            ),
           ),
-          const SizedBox(height: 10),
+          const SizedBox(height: 6),
           Text(
             connected
                 ? 'Ready for live typing'

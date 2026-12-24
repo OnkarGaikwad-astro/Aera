@@ -15,6 +15,7 @@ import 'package:aera/screens/home/widgets/contact_tile.dart';
 import 'package:aera/screens/home/widgets/home_drawer.dart';
 import 'package:aera/screens/settings/about_developer_page.dart';
 import 'package:aera/screens/settings/settings_page.dart';
+import 'package:aera/widgets/common/wallpaper_background.dart';
 import 'package:aera/widgets/local_image_preview.dart';
 import 'package:aera/widgets/snapchat_refresh.dart';
 import 'package:aera/widgets/user_avatar.dart';
@@ -833,7 +834,12 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
           ),
         ],
       ),
-      body: Column(
+      body: ValueListenableBuilder<String>(
+        valueListenable: AppState.instance.homeBackground,
+        builder: (_, homeBg, _) => WallpaperBackground(
+          value: homeBg,
+          scrimOpacity: 0.45,
+          child: Column(
         children: [
           ValueListenableBuilder<CallSessionState>(
             valueListenable: CallService.instance.session,
@@ -1345,6 +1351,8 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
       ),
           ),
         ],
+      ),
+      ),
       ),
     );
 

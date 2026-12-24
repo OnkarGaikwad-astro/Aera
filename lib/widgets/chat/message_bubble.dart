@@ -3,6 +3,7 @@ import 'package:aera/core/constants/app_constants.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/link_preview_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
+import 'package:aera/core/services/vanish_service.dart';
 import 'package:aera/core/utils/message_parser.dart';
 import 'package:aera/widgets/cached_chat_image.dart';
 import 'package:aera/widgets/chat/link_preview_card.dart';
@@ -60,7 +61,11 @@ class MessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool isSentByMe = message['user_sent'] == 'yes';
     final String type = message['type']?.toString() ?? 'message';
-    final String rawMsg = message['msg']?.toString() ?? '';
+    final String originalRawMsg = message['msg']?.toString() ?? '';
+    final vanish = VanishService.tryUnwrap(originalRawMsg);
+    final String rawMsg = vanish != null
+        ? '${vanish.body}  ⏱${VanishService.formatRemaining(vanish.remainingSeconds)}'
+        : originalRawMsg;
 
     if (type == 'temp') {
       return _buildOptimisticBubble(context, rawMsg);
