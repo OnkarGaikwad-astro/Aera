@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 
 import 'package:aera/core/constants/app_constants.dart';
+import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/notification_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
@@ -165,6 +166,7 @@ class CallService {
 
   Timer? _callTimer;
   Timer? _ringTimeoutTimer;
+  Timer? _connectTimeoutTimer;
 
   String get _myEmail => AuthService.instance.currentEmail ?? '';
   String get _myName => AuthService.instance.currentDisplayName;
@@ -274,6 +276,10 @@ class CallService {
     if (autoAccept) {
       unawaited(acceptIncomingCall());
     } else {
+      if (!kIsWeb &&
+          WidgetsBinding.instance.lifecycleState != AppLifecycleState.resumed) {
+        unawaited(NotificationService.instance.showIncomingCallPopup(payload));
+      }
       _startRingTimeout();
     }
   }
@@ -282,22 +288,61 @@ class CallService {
     _onCallCancelBroadcast(payload);
   }
 
+  static Future<void> sendBroadcastRest(
+    List<Map<String, dynamic>> messages,
+  ) async {
+    if (messages.isEmpty) return;
+    try {
+      await http
+          .post(
+            Uri.parse('${AppConstants.supabaseUrl}/realtime/v1/api/broadcast'),
+            headers: {
+              'apikey': AppConstants.supabaseAnonKey,
+              'Authorization': 'Bearer ${AppConstants.supabaseAnonKey}',
+              'Content-Type': 'application/json',
+            },
+            body: jsonEncode({'messages': messages}),
+          )
+          .timeout(const Duration(seconds: 5));
+    } catch (_) {}
+  }
+
   Future<void> declineCallFromPayload(Map<String, dynamic> payload) async {
     final roomId = payload['room_id']?.toString() ?? '';
     final callId = payload['call_id']?.toString() ?? '';
-    if (roomId.isNotEmpty) {
-      final ch = _db.channel('call_room:$roomId');
-      ch.subscribe((status, _) async {
-        if (status == RealtimeSubscribeStatus.subscribed) {
-          try {
-            await ch.sendBroadcastMessage(
-              event: 'call_decline',
-              payload: {'from': _myEmail, 'call_id': callId},
-            );
-          } catch (_) {}
-          await _db.removeChannel(ch);
-        }
-      });
+    final callerId = payload['caller_id']?.toString() ?? '';
+    final msgs = <Map<String, dynamic>>[
+      if (roomId.isNotEmpty)
+        {
+          'topic': 'call_room:$roomId',
+          'event': 'call_decline',
+          'payload': {'from': _myEmail, 'call_id': callId},
+        },
+      if (callerId.isNotEmpty)
+        {
+          'topic': 'call_inbox:$callerId',
+          'event': 'call_cancel',
+          'payload': {'call_id': callId},
+        },
+    ];
+    await sendBroadcastRest(msgs);
+    // Also notify caller via FCM push so decline still reaches them if WS dropped
+    if (callerId.isNotEmpty) {
+      unawaited(
+        _sendCallPush(
+          targetEmail: callerId,
+          event: 'call_cancel',
+          callPayload: {
+            'call_id': callId,
+            'room_id': roomId,
+            'chat_id': payload['chat_id']?.toString() ?? '',
+            'caller_id': _myEmail,
+            'caller_name': _myName,
+            'is_group': payload['is_group'] == true ||
+                payload['is_group']?.toString() == 'true',
+          },
+        ),
+      );
     }
     if (session.value.callId == callId) {
       await _cleanupSession();
@@ -396,13 +441,31 @@ class CallService {
 
   Future<void> _initLocalAudio() async {
     if (_localStream != null) return;
-    try {
-      _localStream = await navigator.mediaDevices.getUserMedia({
-        'audio': {
+    final quality = AppState.instance.callQualityMode.value;
+    final audioConstraints = switch (quality) {
+      'low_data' => {
+          'echoCancellation': true,
+          'noiseSuppression': true,
+          'autoGainControl': true,
+          'channelCount': 1,
+          'sampleRate': 16000,
+        },
+      'hd' => {
+          'echoCancellation': true,
+          'noiseSuppression': true,
+          'autoGainControl': true,
+          'channelCount': 1,
+          'sampleRate': 48000,
+        },
+      _ => {
           'echoCancellation': true,
           'noiseSuppression': true,
           'autoGainControl': true,
         },
+    };
+    try {
+      _localStream = await navigator.mediaDevices.getUserMedia({
+        'audio': audioConstraints,
         'video': false,
       });
     } catch (_) {
@@ -440,6 +503,7 @@ class CallService {
       title: peerName,
       avatarUrl: peerAvatarUrl,
       isGroup: false,
+      isSpeakerOn: !kIsWeb && AppState.instance.defaultSpeakerOn.value,
     );
 
     try {
@@ -545,9 +609,11 @@ class CallService {
     }
 
     _ringTimeoutTimer?.cancel();
+    _startConnectTimeout();
     unawaited(NotificationService.instance.cancelIncomingCallNotification());
     session.value = current.copyWith(
       status: CallStatus.connecting,
+      isSpeakerOn: !kIsWeb && AppState.instance.defaultSpeakerOn.value,
       clearIncoming: true,
     );
 
@@ -569,20 +635,127 @@ class CallService {
   Future<void> declineIncomingCall() async {
     final current = session.value;
     if (current.status != CallStatus.incomingRinging) return;
-    final roomId = current.roomId;
-    if (roomId.isNotEmpty) {
-      final ch = _db.channel('call_room:$roomId');
-      ch.subscribe((status, _) async {
-        if (status == RealtimeSubscribeStatus.subscribed) {
-          await ch.sendBroadcastMessage(
-            event: 'call_decline',
-            payload: {'from': _myEmail, 'call_id': current.callId},
-          );
-          await _db.removeChannel(ch);
-        }
-      });
+    final callerId =
+        current.pendingIncomingPayload?['caller_id']?.toString() ?? '';
+    final msgs = <Map<String, dynamic>>[
+      if (current.roomId.isNotEmpty)
+        {
+          'topic': 'call_room:${current.roomId}',
+          'event': 'call_decline',
+          'payload': {'from': _myEmail, 'call_id': current.callId},
+        },
+      if (callerId.isNotEmpty)
+        {
+          'topic': 'call_inbox:$callerId',
+          'event': 'call_cancel',
+          'payload': {'call_id': current.callId},
+        },
+    ];
+    unawaited(sendBroadcastRest(msgs));
+    if (callerId.isNotEmpty) {
+      unawaited(
+        _sendCallPush(
+          targetEmail: callerId,
+          event: 'call_cancel',
+          callPayload: {
+            'call_id': current.callId,
+            'room_id': current.roomId,
+            'chat_id': current.chatId,
+            'caller_id': _myEmail,
+            'caller_name': _myName,
+            'is_group': current.isGroup,
+          },
+        ),
+      );
     }
     await _cleanupSession();
+  }
+
+  /// Declines the active incoming call and sends a quick reply message to the chat.
+  Future<void> declineWithMessage(String message) async {
+    final text = message.trim();
+    final current = session.value;
+    if (current.status != CallStatus.incomingRinging) return;
+
+    final payload = current.pendingIncomingPayload;
+    final chatId = current.chatId;
+    final isGroup = current.isGroup;
+    final groupTitle = current.title;
+    final callerId = payload?['caller_id']?.toString() ?? '';
+
+    await declineIncomingCall();
+
+    if (text.isEmpty || _myEmail.isEmpty || chatId.isEmpty) return;
+
+    try {
+      if (isGroup) {
+        await chatApi.addMessageGrp(
+          _myEmail,
+          chatId,
+          groupTitle,
+          text,
+          'message',
+          false,
+        );
+      } else {
+        final peer = callerId.isNotEmpty
+            ? callerId
+            : (chatId.contains('__')
+                ? chatId
+                    .split('__')
+                    .firstWhere((e) => e != _myEmail, orElse: () => '')
+                : '');
+        if (peer.isNotEmpty) {
+          await chatApi.addMessageFast(
+            _myEmail,
+            peer,
+            text,
+            chatId,
+            'message',
+          );
+        }
+      }
+    } catch (e) {
+      debugPrint('Failed to send quick reply after declining call: $e');
+    }
+  }
+
+  /// Declines an incoming call from a notification action and sends a quick reply.
+  Future<void> declineAndReplyFromPayload(
+    Map<String, dynamic> data,
+    String message,
+  ) async {
+    await declineCallFromPayload(data);
+    final text = message.trim();
+    final chatId = data['chat_id']?.toString() ?? '';
+    final isGroup =
+        data['is_group'] == true || data['is_group']?.toString() == 'true';
+    final callerId = data['caller_id']?.toString() ?? '';
+    final groupName = data['group_name']?.toString() ?? 'Group';
+    if (text.isEmpty || _myEmail.isEmpty || chatId.isEmpty) return;
+
+    try {
+      if (isGroup) {
+        await chatApi.addMessageGrp(
+          _myEmail,
+          chatId,
+          groupName,
+          text,
+          'message',
+          false,
+        );
+      } else if (callerId.isNotEmpty) {
+        await chatApi.addMessageFast(
+          _myEmail,
+          callerId,
+          text,
+          chatId,
+          'message',
+        );
+      }
+    } catch (e) {
+      debugPrint('Failed to send notification quick reply: $e');
+    }
   }
 
   Future<void> endCall() async {
@@ -619,6 +792,25 @@ class CallService {
           payload: {'from': _myEmail},
         );
       } catch (_) {}
+    }
+
+    // Also broadcast room_leave / call_decline over REST so the peer exits
+    // immediately even if their WebSocket was temporarily lagged.
+    if (!current.isGroup && current.roomId.isNotEmpty) {
+      unawaited(
+        sendBroadcastRest([
+          {
+            'topic': 'call_room:${current.roomId}',
+            'event': 'room_leave',
+            'payload': {'from': _myEmail},
+          },
+          {
+            'topic': 'call_room:${current.roomId}',
+            'event': 'call_decline',
+            'payload': {'from': _myEmail, 'call_id': current.callId},
+          },
+        ]),
+      );
     }
 
     await _cleanupSession();
@@ -663,25 +855,13 @@ class CallService {
     String event,
     Map<String, dynamic> payload,
   ) async {
-    final completer = Completer<void>();
-    final ch = _db.channel('call_inbox:$targetEmail');
-    ch.subscribe((status, _) async {
-      if (status == RealtimeSubscribeStatus.subscribed) {
-        try {
-          await ch.sendBroadcastMessage(event: event, payload: payload);
-        } catch (_) {}
-        await _db.removeChannel(ch);
-        if (!completer.isCompleted) completer.complete();
-      } else if (status == RealtimeSubscribeStatus.channelError ||
-          status == RealtimeSubscribeStatus.timedOut) {
-        await _db.removeChannel(ch);
-        if (!completer.isCompleted) completer.complete();
-      }
-    });
-    await completer.future.timeout(
-      const Duration(seconds: 4),
-      onTimeout: () {},
-    );
+    await sendBroadcastRest([
+      {
+        'topic': 'call_inbox:$targetEmail',
+        'event': event,
+        'payload': payload,
+      },
+    ]);
   }
 
   Future<void> _joinRoom(String roomId) async {
@@ -737,6 +917,7 @@ class CallService {
             if (from.isNotEmpty && from != _myEmail) {
               if (session.value.status == CallStatus.outgoingRinging) {
                 _ringTimeoutTimer?.cancel();
+                _startConnectTimeout();
                 session.value =
                     session.value.copyWith(status: CallStatus.connecting);
               }
@@ -756,9 +937,14 @@ class CallService {
         .onBroadcast(
           event: 'call_decline',
           callback: (payload) {
-            if (!session.value.isGroup &&
-                (session.value.status == CallStatus.outgoingRinging ||
-                    session.value.status == CallStatus.connecting)) {
+            final callId = payload['call_id']?.toString() ?? '';
+            final cur = session.value;
+            final matchesCall = callId.isEmpty || callId == cur.callId;
+            if (!cur.isGroup &&
+                matchesCall &&
+                (cur.status == CallStatus.outgoingRinging ||
+                    cur.status == CallStatus.connecting)) {
+              debugPrint('[CALL] peer declined call=$callId');
               _cleanupSession();
             }
           },
@@ -964,30 +1150,6 @@ class CallService {
           }
         });
       }
-      session.value = session.value.copyWith(
-        debugStatus: 'Offer sent (${resp?.name ?? 'null'}, #${attempt + 1})',
-      );
-      if (attempt < 3) {
-        Future.delayed(const Duration(milliseconds: 2500), () {
-          if (session.value.isActive &&
-              session.value.status != CallStatus.connected &&
-              _remoteDescSet[peerEmail] != true &&
-              _peers.containsKey(peerEmail)) {
-            _roomChannel?.sendBroadcastMessage(
-              event: 'rtc_signal',
-              payload: {
-                'to': peerEmail,
-                'from': _myEmail,
-                'signal_type': 'offer',
-                'sdp': offer.sdp,
-              },
-            );
-            session.value = session.value.copyWith(
-              debugStatus: 'Offer resent (#${attempt + 2})',
-            );
-          }
-        });
-      }
     } catch (e) {
       debugPrint('WebRTC createOffer error ($peerEmail): $e');
       session.value = session.value.copyWith(debugStatus: 'Offer err: $e');
@@ -1091,6 +1253,7 @@ class CallService {
 
   void _markConnected() {
     _ringTimeoutTimer?.cancel();
+    _connectTimeoutTimer?.cancel();
     if (session.value.status != CallStatus.connected) {
       session.value = session.value.copyWith(status: CallStatus.connected);
       _callTimer?.cancel();
@@ -1106,9 +1269,20 @@ class CallService {
 
   void _startRingTimeout() {
     _ringTimeoutTimer?.cancel();
-    _ringTimeoutTimer = Timer(const Duration(seconds: 45), () {
+    final secs = AppState.instance.ringTimeoutSeconds.value.clamp(15, 90);
+    _ringTimeoutTimer = Timer(Duration(seconds: secs), () {
       final s = session.value.status;
       if (s == CallStatus.outgoingRinging || s == CallStatus.incomingRinging) {
+        endCall();
+      }
+    });
+  }
+
+  void _startConnectTimeout() {
+    _connectTimeoutTimer?.cancel();
+    _connectTimeoutTimer = Timer(const Duration(seconds: 22), () {
+      if (session.value.status == CallStatus.connecting) {
+        debugPrint('[CALL] connect timeout reached, cleaning up');
         endCall();
       }
     });
@@ -1131,6 +1305,8 @@ class CallService {
     _callTimer = null;
     _ringTimeoutTimer?.cancel();
     _ringTimeoutTimer = null;
+    _connectTimeoutTimer?.cancel();
+    _connectTimeoutTimer = null;
 
     for (final pc in _peers.values) {
       try {

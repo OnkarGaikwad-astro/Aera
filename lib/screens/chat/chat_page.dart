@@ -11,6 +11,7 @@ import 'package:aera/core/services/sound_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
 import 'package:aera/core/utils/message_parser.dart';
+import 'package:aera/screens/chat/live_type_page.dart';
 import 'package:aera/screens/contacts/contact_info_page.dart';
 import 'package:aera/widgets/chat/chat_date_separator.dart';
 import 'package:aera/widgets/chat/chat_input_bar.dart';
@@ -960,6 +961,28 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                           ContactInfoPage(contactId: widget.contactId),
                     ),
                   );
+                } else if (value == 'live_type') {
+                  final contact =
+                      AppState.instance.contacts.value[widget.contactId];
+                  final peerName = (contact is Map
+                          ? contact['name']?.toString()
+                          : null) ??
+                      widget.contactId;
+                  final peerPic = (contact is Map
+                          ? contact['profile_pic']?.toString()
+                          : null) ??
+                      AppConstants.defaultAvatarUrl;
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => LiveTypePage(
+                        chatId: _chatId,
+                        title: peerName,
+                        avatarUrl: peerPic,
+                        isGroup: false,
+                      ),
+                    ),
+                  );
                 } else if (value == 'search') {
                   showSemanticSearchSheet(
                     context,
@@ -1007,6 +1030,26 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                       const SizedBox(width: 10),
                       Text(
                         'View Profile',
+                        style: GoogleFonts.josefinSans(
+                          color: c.textPrimary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'live_type',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.sync_alt_rounded,
+                        size: 18,
+                        color: c.textPrimary,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Live Type & Draw',
                         style: GoogleFonts.josefinSans(
                           color: c.textPrimary,
                           fontWeight: FontWeight.w500,

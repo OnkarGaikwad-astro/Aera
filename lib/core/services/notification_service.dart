@@ -20,7 +20,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_local_notifications/flutter_local_notifications.dart';
 import 'package:http/http.dart' as http;
 import 'package:permission_handler/permission_handler.dart';
-import 'package:supabase_flutter/supabase_flutter.dart';
 
 final GlobalKey<NavigatorState> navigatorKey = GlobalKey<NavigatorState>();
 
@@ -240,6 +239,23 @@ Future<void> _showIncomingCallNotification(
           titleColor: Color(0xFFEF4444),
         ),
         AndroidNotificationAction(
+          'reply_call',
+          'Message',
+          showsUserInterface: true,
+          cancelNotification: true,
+          titleColor: Color(0xFF93C5FD),
+          inputs: [
+            AndroidNotificationActionInput(
+              label: 'Send a quick message...',
+              choices: [
+                "I'll call you back",
+                'Busy right now',
+                'Can we talk later?',
+              ],
+            ),
+          ],
+        ),
+        AndroidNotificationAction(
           'accept_call',
           'Accept',
           showsUserInterface: true,
@@ -371,41 +387,20 @@ Future<void> onBackgroundNotificationResponse(
     final callId = decoded['call_id']?.toString() ?? '';
     final callerId = decoded['caller_id']?.toString() ?? '';
 
-    await Supabase.initialize(
-      url: AppConstants.supabaseUrl,
-      publishableKey: AppConstants.supabaseAnonKey,
-    ).catchError((_) => Supabase.instance);
-
-    final client = Supabase.instance.client;
-    if (roomId.isNotEmpty) {
-      final roomCh = client.channel('call_room:$roomId');
-      roomCh.subscribe((status, _) async {
-        if (status == RealtimeSubscribeStatus.subscribed) {
-          try {
-            await roomCh.sendBroadcastMessage(
-              event: 'call_decline',
-              payload: {'call_id': callId, 'from': ''},
-            );
-          } catch (_) {}
-          await client.removeChannel(roomCh);
-        }
-      });
-    }
-    if (callerId.isNotEmpty) {
-      final inboxCh = client.channel('call_inbox:$callerId');
-      inboxCh.subscribe((status, _) async {
-        if (status == RealtimeSubscribeStatus.subscribed) {
-          try {
-            await inboxCh.sendBroadcastMessage(
-              event: 'call_cancel',
-              payload: {'call_id': callId},
-            );
-          } catch (_) {}
-          await client.removeChannel(inboxCh);
-        }
-      });
-    }
-    await Future.delayed(const Duration(seconds: 2));
+    await CallService.sendBroadcastRest([
+      if (roomId.isNotEmpty)
+        {
+          'topic': 'call_room:$roomId',
+          'event': 'call_decline',
+          'payload': {'call_id': callId, 'from': ''},
+        },
+      if (callerId.isNotEmpty)
+        {
+          'topic': 'call_inbox:$callerId',
+          'event': 'call_cancel',
+          'payload': {'call_id': callId},
+        },
+    ]);
   } catch (_) {}
 }
 
@@ -477,6 +472,13 @@ class NotificationService {
           cancelIncomingCallNotification();
           if (response.actionId == 'decline_call') {
             CallService.instance.declineCallFromPayload(data);
+          } else if (response.actionId == 'reply_call') {
+            final replyText = (response.input ?? '').trim();
+            if (replyText.isNotEmpty) {
+              CallService.instance.declineAndReplyFromPayload(data, replyText);
+            } else {
+              CallService.instance.declineCallFromPayload(data);
+            }
           } else if (response.actionId == 'accept_call') {
             CallService.instance.handleIncomingCallFromPush(
               data,

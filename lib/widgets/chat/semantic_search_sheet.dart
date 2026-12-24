@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/services/ai_service.dart';
+import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/utils/message_parser.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -162,7 +163,18 @@ class _SemanticSearchSheetState extends State<_SemanticSearchSheet> {
               ),
             ),
             const SizedBox(height: 12),
-            if (_loading)
+            if (!AppState.instance.semanticSearchEnabled.value)
+              Padding(
+                padding: const EdgeInsets.symmetric(vertical: 22),
+                child: Text(
+                  'Semantic search is turned off in Settings → Semantic Search. Re-enable it to search messages by meaning.',
+                  style: GoogleFonts.josefinSans(
+                    fontSize: 13.5,
+                    color: c.textSecondary,
+                  ),
+                ),
+              )
+            else if (_loading)
               const Padding(
                 padding: EdgeInsets.symmetric(vertical: 28),
                 child: Center(child: CircularProgressIndicator(strokeWidth: 2)),

@@ -1,6 +1,7 @@
 import 'dart:convert';
 
 import 'package:aera/core/constants/app_constants.dart';
+import 'package:aera/core/services/app_state.dart';
 import 'package:http/http.dart' as http;
 import 'package:image_picker/image_picker.dart';
 
@@ -30,24 +31,30 @@ class AiService {
         .replaceAll(RegExp(r'@aurex\b', caseSensitive: false), '')
         .trim();
 
+    final effectiveUseContext =
+        useContextSearch && AppState.instance.aiContextEnabled.value;
+    final includeImages = AppState.instance.aiAutoReplyImages.value;
+
     final inlineImages = <Map<String, String>>[];
-    for (final path in imagePaths) {
-      try {
-        final bytes = await XFile(path).readAsBytes();
-        if (bytes.isEmpty) continue;
-        final lower = path.toLowerCase();
-        final mimeType = lower.endsWith('.png')
-            ? 'image/png'
-            : lower.endsWith('.webp')
-                ? 'image/webp'
-                : lower.endsWith('.gif')
-                    ? 'image/gif'
-                    : 'image/jpeg';
-        inlineImages.add({
-          'mime_type': mimeType,
-          'data': base64Encode(bytes),
-        });
-      } catch (_) {}
+    if (includeImages) {
+      for (final path in imagePaths) {
+        try {
+          final bytes = await XFile(path).readAsBytes();
+          if (bytes.isEmpty) continue;
+          final lower = path.toLowerCase();
+          final mimeType = lower.endsWith('.png')
+              ? 'image/png'
+              : lower.endsWith('.webp')
+                  ? 'image/webp'
+                  : lower.endsWith('.gif')
+                      ? 'image/gif'
+                      : 'image/jpeg';
+          inlineImages.add({
+            'mime_type': mimeType,
+            'data': base64Encode(bytes),
+          });
+        } catch (_) {}
+      }
     }
 
     try {
@@ -63,11 +70,11 @@ class AiService {
               'is_group': isGroup,
               'is_chatbot': isChatbot,
               'members': members,
-              'use_context_search': useContextSearch,
-              'context_snippet': contextSnippet,
+              'use_context_search': effectiveUseContext,
+              'context_snippet': effectiveUseContext ? contextSnippet : '',
               'replied_message': repliedMessage,
               'replied_sender': repliedSender,
-              'image_urls': imageUrls,
+              'image_urls': includeImages ? imageUrls : const <String>[],
               'inline_images': inlineImages,
               'save_to_supabase': true,
             }),
@@ -84,10 +91,12 @@ class AiService {
   Future<List<Map<String, dynamic>>> semanticSearch({
     required String chatId,
     required String query,
-    int limit = 12,
+    int? limit,
   }) async {
     final q = query.trim();
     if (chatId.isEmpty || q.isEmpty) return const [];
+    if (!AppState.instance.semanticSearchEnabled.value) return const [];
+    final effectiveLimit = limit ?? AppState.instance.semanticSearchLimit.value;
     try {
       final res = await http
           .post(
@@ -96,7 +105,7 @@ class AiService {
             body: jsonEncode({
               'chat_id': chatId,
               'query': q,
-              'limit': limit,
+              'limit': effectiveLimit,
             }),
           )
           .timeout(const Duration(seconds: 15));

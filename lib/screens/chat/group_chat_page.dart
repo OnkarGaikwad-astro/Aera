@@ -11,6 +11,7 @@ import 'package:aera/core/services/sound_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
 import 'package:aera/core/utils/message_parser.dart';
+import 'package:aera/screens/chat/live_type_page.dart';
 import 'package:aera/screens/contacts/group_info_page.dart';
 import 'package:aera/widgets/chat/chat_date_separator.dart';
 import 'package:aera/widgets/chat/chat_input_bar.dart';
@@ -944,6 +945,24 @@ class _GroupChatPageState extends State<GroupChatPage>
                   );
                 } else if (value == 'select') {
                   _enterSelectionMode();
+                } else if (value == 'live_type') {
+                  final grp = AppState.instance.contacts.value[widget.chatId];
+                  final grpName =
+                      (grp is Map ? grp['name']?.toString() : null) ?? 'Group';
+                  final grpPic =
+                      (grp is Map ? grp['profile_pic']?.toString() : null) ??
+                          AppConstants.defaultAvatarUrl;
+                  Navigator.push(
+                    context,
+                    MaterialPageRoute(
+                      builder: (_) => LiveTypePage(
+                        chatId: widget.chatId,
+                        title: grpName,
+                        avatarUrl: grpPic,
+                        isGroup: true,
+                      ),
+                    ),
+                  );
                 } else if (value == 'search') {
                   showSemanticSearchSheet(
                     context,
@@ -1019,6 +1038,26 @@ class _GroupChatPageState extends State<GroupChatPage>
                       const SizedBox(width: 10),
                       Text(
                         'Select Messages',
+                        style: GoogleFonts.josefinSans(
+                          color: c.textPrimary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'live_type',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.sync_alt_rounded,
+                        size: 18,
+                        color: c.textPrimary,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Live Type & Draw',
                         style: GoogleFonts.josefinSans(
                           color: c.textPrimary,
                           fontWeight: FontWeight.w500,

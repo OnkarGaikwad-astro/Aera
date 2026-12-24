@@ -344,6 +344,83 @@ class _SettingsPageState extends State<SettingsPage> {
     return result == true;
   }
 
+  void _showChoiceSheet<T>({
+    required String title,
+    required List<({String label, String desc, T value})> options,
+    required T currentValue,
+    required ValueChanged<T> onSelected,
+  }) {
+    final c = AppThemeColors.of(context);
+    final accent = c.isDark ? kPendingBubbleColor : kPrimaryVariant;
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (ctx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 38,
+              height: 4,
+              decoration: BoxDecoration(
+                color: c.border,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 6),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  title,
+                  style: GoogleFonts.josefinSans(
+                    fontSize: 18,
+                    fontWeight: FontWeight.w600,
+                    color: c.textPrimary,
+                  ),
+                ),
+              ),
+            ),
+            ...options.map((opt) {
+              final selected = opt.value == currentValue;
+              return ListTile(
+                contentPadding: const EdgeInsets.symmetric(horizontal: 20),
+                title: Text(
+                  opt.label,
+                  style: GoogleFonts.josefinSans(
+                    color: c.textPrimary,
+                    fontWeight: selected ? FontWeight.w600 : FontWeight.w400,
+                  ),
+                ),
+                subtitle: Text(
+                  opt.desc,
+                  style: GoogleFonts.exo2(
+                    color: c.textSecondary,
+                    fontSize: 12,
+                  ),
+                ),
+                trailing: selected
+                    ? Icon(Icons.check_rounded, color: accent)
+                    : null,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  onSelected(opt.value);
+                  Navigator.pop(ctx);
+                },
+              );
+            }),
+            const SizedBox(height: 12),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _pickImageQuality(int currentQuality) {
     final c = AppThemeColors.of(context);
     final accent = c.isDark ? kPendingBubbleColor : kPrimaryVariant;
@@ -896,6 +973,205 @@ class _SettingsPageState extends State<SettingsPage> {
                     onTap: () => _pickImageQuality(quality),
                   );
                 },
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          _SettingsGroup(
+            title: 'Aurex AI & Context',
+            children: [
+              ValueListenableBuilder<bool>(
+                valueListenable: AppState.instance.aiContextEnabled,
+                builder: (_, enabled, _) => _SwitchSettingTile(
+                  icon: Icons.psychology_outlined,
+                  title: 'Conversation Memory',
+                  subtitle: 'Use summarized past messages & vector context',
+                  value: enabled,
+                  onChanged: AppState.instance.setAiContextEnabled,
+                ),
+              ),
+              const _GroupDivider(),
+              ValueListenableBuilder<int>(
+                valueListenable: AppState.instance.aiContextDepth,
+                builder: (_, depth, _) {
+                  final desc = depth <= 4
+                      ? 'Compact • last $depth messages'
+                      : (depth <= 8
+                          ? 'Balanced • last $depth messages'
+                          : 'Deep • last $depth messages');
+                  return _TapSettingTile(
+                    icon: Icons.short_text_rounded,
+                    title: 'Context Window',
+                    subtitle: desc,
+                    onTap: () => _showChoiceSheet<int>(
+                      title: 'AI Context Window',
+                      currentValue: depth,
+                      options: const [
+                        (
+                          label: 'Compact (4 messages)',
+                          desc: 'Faster replies, lowest token usage',
+                          value: 4,
+                        ),
+                        (
+                          label: 'Balanced (8 messages)',
+                          desc: 'Recommended for everyday chats',
+                          value: 8,
+                        ),
+                        (
+                          label: 'Deep (14 messages)',
+                          desc: 'Remembers longer conversation threads',
+                          value: 14,
+                        ),
+                      ],
+                      onSelected: AppState.instance.setAiContextDepth,
+                    ),
+                  );
+                },
+              ),
+              const _GroupDivider(),
+              ValueListenableBuilder<bool>(
+                valueListenable: AppState.instance.aiAutoReplyImages,
+                builder: (_, enabled, _) => _SwitchSettingTile(
+                  icon: Icons.image_search_rounded,
+                  title: 'Image Understanding',
+                  subtitle: 'Allow Aurex to analyze attached & replied photos',
+                  value: enabled,
+                  onChanged: AppState.instance.setAiAutoReplyImages,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          _SettingsGroup(
+            title: 'Semantic Search',
+            children: [
+              ValueListenableBuilder<bool>(
+                valueListenable: AppState.instance.semanticSearchEnabled,
+                builder: (_, enabled, _) => _SwitchSettingTile(
+                  icon: Icons.manage_search_rounded,
+                  title: 'Search by Meaning',
+                  subtitle: 'Use vector embeddings to find similar messages',
+                  value: enabled,
+                  onChanged: AppState.instance.setSemanticSearchEnabled,
+                ),
+              ),
+              const _GroupDivider(),
+              ValueListenableBuilder<int>(
+                valueListenable: AppState.instance.semanticSearchLimit,
+                builder: (_, limit, _) => _TapSettingTile(
+                  icon: Icons.format_list_numbered_rounded,
+                  title: 'Max Search Results',
+                  subtitle: 'Return up to $limit matches per query',
+                  onTap: () => _showChoiceSheet<int>(
+                    title: 'Semantic Search Results',
+                    currentValue: limit,
+                    options: const [
+                      (
+                        label: 'Focused (8 results)',
+                        desc: 'Only the closest semantic matches',
+                        value: 8,
+                      ),
+                      (
+                        label: 'Standard (12 results)',
+                        desc: 'Recommended balance of accuracy & reach',
+                        value: 12,
+                      ),
+                      (
+                        label: 'Broad (20 results)',
+                        desc: 'Search deeper across chat history',
+                        value: 20,
+                      ),
+                    ],
+                    onSelected: AppState.instance.setSemanticSearchLimit,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
+          _SettingsGroup(
+            title: 'Voice Calling',
+            children: [
+              if (!kIsWeb) ...[
+                ValueListenableBuilder<bool>(
+                  valueListenable: AppState.instance.defaultSpeakerOn,
+                  builder: (_, speaker, _) => _SwitchSettingTile(
+                    icon: Icons.volume_up_outlined,
+                    title: 'Start on Speakerphone',
+                    subtitle: 'Route call audio to speaker automatically',
+                    value: speaker,
+                    onChanged: AppState.instance.setDefaultSpeakerOn,
+                  ),
+                ),
+                const _GroupDivider(),
+              ],
+              ValueListenableBuilder<String>(
+                valueListenable: AppState.instance.callQualityMode,
+                builder: (_, mode, _) {
+                  final label = switch (mode) {
+                    'low_data' => 'Low Data (16 kHz mono)',
+                    'hd' => 'HD Voice (48 kHz)',
+                    _ => 'Balanced (Recommended)',
+                  };
+                  return _TapSettingTile(
+                    icon: Icons.graphic_eq_rounded,
+                    title: 'Call Audio Quality',
+                    subtitle: label,
+                    onTap: () => _showChoiceSheet<String>(
+                      title: 'Call Audio Quality',
+                      currentValue: mode,
+                      options: const [
+                        (
+                          label: 'Low Data',
+                          desc: '16 kHz • Best for weak mobile networks',
+                          value: 'low_data',
+                        ),
+                        (
+                          label: 'Balanced',
+                          desc: 'Recommended clarity & stability',
+                          value: 'balanced',
+                        ),
+                        (
+                          label: 'HD Voice',
+                          desc: '48 kHz • Highest clarity on Wi-Fi/5G',
+                          value: 'hd',
+                        ),
+                      ],
+                      onSelected: AppState.instance.setCallQualityMode,
+                    ),
+                  );
+                },
+              ),
+              const _GroupDivider(),
+              ValueListenableBuilder<int>(
+                valueListenable: AppState.instance.ringTimeoutSeconds,
+                builder: (_, secs, _) => _TapSettingTile(
+                  icon: Icons.timer_outlined,
+                  title: 'Ring Timeout',
+                  subtitle: 'Stop ringing after $secs seconds',
+                  onTap: () => _showChoiceSheet<int>(
+                    title: 'Ring Timeout',
+                    currentValue: secs,
+                    options: const [
+                      (
+                        label: '30 seconds',
+                        desc: 'Short ring before hanging up',
+                        value: 30,
+                      ),
+                      (
+                        label: '45 seconds',
+                        desc: 'Standard ring duration',
+                        value: 45,
+                      ),
+                      (
+                        label: '60 seconds',
+                        desc: 'Extended ring duration',
+                        value: 60,
+                      ),
+                    ],
+                    onSelected: AppState.instance.setRingTimeoutSeconds,
+                  ),
+                ),
               ),
             ],
           ),

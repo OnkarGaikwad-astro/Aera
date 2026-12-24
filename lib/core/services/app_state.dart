@@ -45,6 +45,15 @@ class AppState {
       ValueNotifier<bool>(true);
   final ValueNotifier<bool> swipeToReplyEnabled = ValueNotifier<bool>(true);
   final ValueNotifier<int> imageQuality = ValueNotifier<int>(35);
+  final ValueNotifier<bool> aiContextEnabled = ValueNotifier<bool>(true);
+  final ValueNotifier<int> aiContextDepth = ValueNotifier<int>(8);
+  final ValueNotifier<bool> aiAutoReplyImages = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> semanticSearchEnabled = ValueNotifier<bool>(true);
+  final ValueNotifier<int> semanticSearchLimit = ValueNotifier<int>(12);
+  final ValueNotifier<bool> defaultSpeakerOn = ValueNotifier<bool>(false);
+  final ValueNotifier<int> ringTimeoutSeconds = ValueNotifier<int>(45);
+  final ValueNotifier<String> callQualityMode =
+      ValueNotifier<String>('balanced');
   final ValueNotifier<Set<String>> pinnedChatIds =
       ValueNotifier<Set<String>>({});
   final ValueNotifier<Set<String>> mutedChatIds =
@@ -71,6 +80,21 @@ class AppState {
     swipeToReplyEnabled.value =
         (themeBox.get('swipeToReplyEnabled') as bool?) ?? true;
     imageQuality.value = (themeBox.get('imageQuality') as int?) ?? 35;
+    aiContextEnabled.value =
+        (themeBox.get('aiContextEnabled') as bool?) ?? true;
+    aiContextDepth.value = (themeBox.get('aiContextDepth') as int?) ?? 8;
+    aiAutoReplyImages.value =
+        (themeBox.get('aiAutoReplyImages') as bool?) ?? true;
+    semanticSearchEnabled.value =
+        (themeBox.get('semanticSearchEnabled') as bool?) ?? true;
+    semanticSearchLimit.value =
+        (themeBox.get('semanticSearchLimit') as int?) ?? 12;
+    defaultSpeakerOn.value =
+        (themeBox.get('defaultSpeakerOn') as bool?) ?? false;
+    ringTimeoutSeconds.value =
+        (themeBox.get('ringTimeoutSeconds') as int?) ?? 45;
+    callQualityMode.value =
+        (themeBox.get('callQualityMode') as String?) ?? 'balanced';
     final rawPinned = themeBox.get('pinnedChats');
     if (rawPinned is List) {
       pinnedChatIds.value = rawPinned.map((e) => e.toString()).toSet();
@@ -249,6 +273,46 @@ class AppState {
   void setImageQuality(int quality) {
     imageQuality.value = quality;
     Hive.box(AppConstants.hiveBoxTheme).put('imageQuality', quality);
+  }
+
+  void setAiContextEnabled(bool value) {
+    aiContextEnabled.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('aiContextEnabled', value);
+  }
+
+  void setAiContextDepth(int value) {
+    aiContextDepth.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('aiContextDepth', value);
+  }
+
+  void setAiAutoReplyImages(bool value) {
+    aiAutoReplyImages.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('aiAutoReplyImages', value);
+  }
+
+  void setSemanticSearchEnabled(bool value) {
+    semanticSearchEnabled.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('semanticSearchEnabled', value);
+  }
+
+  void setSemanticSearchLimit(int value) {
+    semanticSearchLimit.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('semanticSearchLimit', value);
+  }
+
+  void setDefaultSpeakerOn(bool value) {
+    defaultSpeakerOn.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('defaultSpeakerOn', value);
+  }
+
+  void setRingTimeoutSeconds(int value) {
+    ringTimeoutSeconds.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('ringTimeoutSeconds', value);
+  }
+
+  void setCallQualityMode(String value) {
+    callQualityMode.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('callQualityMode', value);
   }
 
   bool isChatPinned(String chatId) => pinnedChatIds.value.contains(chatId);

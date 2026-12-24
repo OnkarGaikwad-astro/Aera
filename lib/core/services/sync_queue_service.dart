@@ -779,10 +779,12 @@ class SyncQueueService {
     }).toList();
     if (filtered.isEmpty) return '';
 
+    if (!AppState.instance.aiContextEnabled.value) return '';
+    final depth = AppState.instance.aiContextDepth.value.clamp(2, 20);
     final end = excludeLastMsg && filtered.length > 1
         ? filtered.length - 1
         : filtered.length;
-    final start = end > 8 ? end - 8 : 0;
+    final start = end > depth ? end - depth : 0;
     final recent = filtered.sublist(start, end);
 
     final lines = <String>[];
