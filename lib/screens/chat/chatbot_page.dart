@@ -107,8 +107,11 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
     final mapped = chatApi.mapMessageRow(record, _myEmail);
     if (payload.eventType == PostgresChangeEvent.insert) {
       AppState.instance.appendMessage(_chatId, mapped);
-      if (mapped['sender_id'] != _myEmail && mounted) {
-        setState(() => _botTyping = false);
+      if (mapped['sender_id'] != _myEmail) {
+        SoundService.instance.playReceive();
+        if (mounted) {
+          setState(() => _botTyping = false);
+        }
       }
     } else if (payload.eventType == PostgresChangeEvent.update) {
       AppState.instance.updateMessage(_chatId, mapped);

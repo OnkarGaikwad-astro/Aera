@@ -5,7 +5,6 @@ import 'package:aera/core/services/ai_service.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/media_service.dart';
-import 'package:aera/core/services/sound_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/utils/message_parser.dart';
 import 'package:hive_flutter/hive_flutter.dart';
@@ -588,7 +587,6 @@ class SyncQueueService {
             repliedSender: parsedReply?.senderName ?? '',
             imageUrls: chatbotImgUrls,
           );
-          SoundService.instance.playReceive();
           return true;
 
         case 'chatbot_images':
@@ -633,7 +631,6 @@ class SyncQueueService {
             contextSnippet: imgContextSummary,
             imagePaths: existingPaths,
           );
-          SoundService.instance.playReceive();
           return true;
 
         case 'delete_msg':
