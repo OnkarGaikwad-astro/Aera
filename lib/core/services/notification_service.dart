@@ -73,7 +73,7 @@ int _notificationIdFor(String key) {
 Future<Uint8List?> _loadImageBytes(
   String? url, {
   bool checkAvatarCache = false,
-  Duration timeout = const Duration(seconds: 4),
+  Duration timeout = const Duration(milliseconds: 1500),
 }) async {
   if (url == null || !url.startsWith('http')) return null;
   if (checkAvatarCache) {
@@ -143,8 +143,12 @@ Future<NotificationDetails> _buildNotificationDetails({
   bool enableVibration = true,
 }) async {
   final results = await Future.wait([
-    _loadImageBytes(avatarUrl, checkAvatarCache: checkAvatarCache),
-    _loadImageBytes(imageUrl, timeout: const Duration(seconds: 5)),
+    _loadImageBytes(
+      avatarUrl,
+      checkAvatarCache: checkAvatarCache,
+      timeout: const Duration(milliseconds: 1500),
+    ),
+    _loadImageBytes(imageUrl, timeout: const Duration(milliseconds: 2500)),
   ]);
 
   final rawAvatar = results[0];
@@ -203,7 +207,11 @@ Future<void> _showIncomingCallNotification(
       ? data['group_pic']?.toString()
       : data['caller_pic']?.toString();
 
-  final rawAvatar = await _loadImageBytes(avatarUrl);
+  final rawAvatar = await _loadImageBytes(
+    avatarUrl,
+    checkAvatarCache: true,
+    timeout: const Duration(milliseconds: 1200),
+  );
   final roundedAvatar =
       rawAvatar != null ? await _toRoundedRectPng(rawAvatar) : null;
   final avatarBitmap =

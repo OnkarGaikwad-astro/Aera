@@ -897,10 +897,57 @@ class _GroupChatPageState extends State<GroupChatPage>
           ),
           actions: [
             IconButton(
+              tooltip: 'Semantic Search',
+              onPressed: () {
+                showSemanticSearchSheet(
+                  context,
+                  chatId: widget.chatId,
+                  onSelectMessageId: (id) {
+                    final msgs =
+                        AppState.instance.getChatMessages(widget.chatId);
+                    final idx = msgs.indexWhere(
+                      (m) => m['conversation_id']?.toString() == id,
+                    );
+                    if (idx != -1 && _scrollController.hasClients) {
+                      _scrollController.animateTo(
+                        (idx * 72.0).clamp(
+                          0.0,
+                          _scrollController.position.maxScrollExtent,
+                        ),
+                        duration: const Duration(milliseconds: 350),
+                        curve: Curves.easeOutCubic,
+                      );
+                    }
+                  },
+                );
+              },
+              icon: const SizedBox(
+                width: 24,
+                height: 24,
+                child: Stack(
+                  clipBehavior: Clip.none,
+                  alignment: Alignment.center,
+                  children: [
+                    Icon(Icons.search_rounded, size: 22),
+                    Positioned(
+                      top: -1,
+                      right: -2,
+                      child: Icon(
+                        Icons.auto_awesome,
+                        size: 10,
+                        color: kAccentVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            IconButton(
               tooltip: 'Live Type & Draw',
               onPressed: () {
-                final grp = AppState.instance.findContactById(widget.chatId);
-                final grpName = grp?['name']?.toString() ?? 'Group';
+                final grp =
+                    AppState.instance.findContactByChatId(widget.chatId);
+                final grpName = grp?['name']?.toString() ?? _groupName;
                 final grpPic = grp?['profile_pic']?.toString() ??
                     AppConstants.defaultAvatarUrl;
                 Navigator.push(
@@ -915,7 +962,7 @@ class _GroupChatPageState extends State<GroupChatPage>
                   ),
                 );
               },
-              icon: const Icon(Icons.sync_alt_rounded, size: 21),
+              icon: const Icon(Icons.draw_outlined, size: 20.5),
             ),
             IconButton(
               tooltip: 'Group Voice Call',
@@ -946,7 +993,7 @@ class _GroupChatPageState extends State<GroupChatPage>
                   );
                 }
               },
-              icon: const Icon(Icons.call_rounded, size: 21),
+              icon: const Icon(Icons.phone_outlined, size: 21),
             ),
             PopupMenuButton<String>(
               icon: const Icon(Icons.more_vert_rounded, size: 22),
@@ -1083,7 +1130,7 @@ class _GroupChatPageState extends State<GroupChatPage>
                   child: Row(
                     children: [
                       Icon(
-                        Icons.sync_alt_rounded,
+                        Icons.draw_outlined,
                         size: 18,
                         color: c.textPrimary,
                       ),

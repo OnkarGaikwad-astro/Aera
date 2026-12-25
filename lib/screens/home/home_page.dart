@@ -1,4 +1,7 @@
+import 'dart:async';
+
 import 'package:aera/core/constants/app_colors.dart';
+import 'package:aera/core/services/ai_service.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/call_service.dart';
@@ -44,6 +47,10 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   bool _showSearch = false;
   bool _isRefreshing = false;
   String _searchQuery = '';
+  Timer? _semanticDebounce;
+  bool _semanticLoading = false;
+  bool _semanticSearched = false;
+  List<Map<String, dynamic>> _semanticResults = const [];
   int _filterIndex = 0; // 0: All, 1: Unread, 2: Groups
   Map<String, dynamic>? _selectedWebContact;
   bool _selectedWebChatbot = false;
@@ -277,9 +284,214 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
     _presenceChannel?.unsubscribe();
     _contactChannel?.unsubscribe();
     _typingChannel?.unsubscribe();
+    _semanticDebounce?.cancel();
     _searchController.dispose();
     chatApi.setOffline();
     super.dispose();
+  }
+
+  void _scheduleSemanticSearch(String query) {
+    _semanticDebounce?.cancel();
+    final q = query.trim();
+    if (_filterIndex != 3 || q.isEmpty) {
+      if (_semanticResults.isNotEmpty || _semanticLoading || _semanticSearched) {
+        setState(() {
+          _semanticResults = const [];
+          _semanticLoading = false;
+          _semanticSearched = false;
+        });
+      }
+      return;
+    }
+    _semanticDebounce = Timer(
+      const Duration(milliseconds: 450),
+      () => _runHomeSemanticSearch(q),
+    );
+  }
+
+  Future<void> _runHomeSemanticSearch(String query) async {
+    if (!AppState.instance.semanticSearchEnabled.value) {
+      setState(() {
+        _semanticResults = const [];
+        _semanticLoading = false;
+        _semanticSearched = true;
+      });
+      return;
+    }
+    final contactsMap = AppState.instance.contacts.value;
+    final rawList = (contactsMap['contacts'] as List?) ?? const [];
+    final chatEntries = <({String chatId, Map<String, dynamic> contact})>[];
+    final seen = <String>{};
+    for (final raw in rawList.take(15)) {
+      if (raw is! Map) continue;
+      final m = Map<String, dynamic>.from(raw);
+      final cid = m['chat_id']?.toString() ?? '';
+      if (cid.isEmpty || !seen.add(cid)) continue;
+      chatEntries.add((chatId: cid, contact: m));
+    }
+    if (chatEntries.isEmpty) return;
+
+    setState(() {
+      _semanticLoading = true;
+      _semanticSearched = true;
+    });
+
+    final batches = await Future.wait(
+      chatEntries.map((entry) async {
+        final hits = await AiService.instance.semanticSearch(
+          chatId: entry.chatId,
+          query: query,
+          limit: 4,
+        );
+        return hits
+            .map((h) => {
+                  ...h,
+                  '_contact': entry.contact,
+                  '_chat_id': entry.chatId,
+                })
+            .toList();
+      }),
+    );
+
+    final merged = <Map<String, dynamic>>[];
+    for (final b in batches) {
+      merged.addAll(b);
+    }
+    merged.sort((a, b) {
+      final sa = (a['similarity'] as num?)?.toDouble() ?? 0.0;
+      final sb = (b['similarity'] as num?)?.toDouble() ?? 0.0;
+      return sb.compareTo(sa);
+    });
+
+    if (!mounted) return;
+    setState(() {
+      _semanticResults = merged.take(20).toList();
+      _semanticLoading = false;
+    });
+  }
+
+  Widget _buildHomeSemanticResults(AppThemeColors c) {
+    if (!AppState.instance.semanticSearchEnabled.value) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28),
+          child: Text(
+            'Semantic search is turned off in Settings → Semantic Search.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.josefinSans(
+              fontSize: 14,
+              color: c.textSecondary,
+            ),
+          ),
+        ),
+      );
+    }
+    if (_semanticLoading) {
+      return const Center(child: CircularProgressIndicator(strokeWidth: 2));
+    }
+    if (!_semanticSearched || _searchQuery.isEmpty) {
+      return Center(
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 28),
+          child: Text(
+            'Type a meaning or idea to search messages across your chats.',
+            textAlign: TextAlign.center,
+            style: GoogleFonts.josefinSans(
+              fontSize: 14,
+              color: c.textSecondary,
+            ),
+          ),
+        ),
+      );
+    }
+    if (_semanticResults.isEmpty) {
+      return Center(
+        child: Text(
+          'No matching messages found',
+          style: GoogleFonts.josefinSans(
+            fontSize: 14.5,
+            color: c.textSecondary,
+          ),
+        ),
+      );
+    }
+    return ListView.separated(
+      padding: const EdgeInsets.fromLTRB(12, 4, 12, 84),
+      itemCount: _semanticResults.length,
+      separatorBuilder: (_, _) => Divider(height: 1, color: c.divider),
+      itemBuilder: (_, i) {
+        final r = _semanticResults[i];
+        final contact = Map<String, dynamic>.from(
+          (r['_contact'] as Map?) ?? const {},
+        );
+        final chatId = r['_chat_id']?.toString() ?? '';
+        final isGroup = contact['group'] == true;
+        final chatName = contact['name']?.toString() ?? 'Chat';
+        final avatar = contact['profile_pic']?.toString() ?? '';
+        final preview = MessageParser.formatLastMessagePreview(
+          r['msg']?.toString() ?? '',
+          type: r['type']?.toString(),
+        );
+        final sim = ((r['similarity'] as num?)?.toDouble() ?? 0.0) * 100;
+
+        return ListTile(
+          contentPadding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+          leading: UserAvatar(imageUrl: avatar, size: 42, borderRadius: 12),
+          title: Row(
+            children: [
+              Expanded(
+                child: Text(
+                  chatName,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: GoogleFonts.josefinSans(
+                    fontWeight: FontWeight.w600,
+                    color: c.textPrimary,
+                  ),
+                ),
+              ),
+              if (sim > 0)
+                Text(
+                  '${sim.round()}%',
+                  style: GoogleFonts.exo2(
+                    fontSize: 11,
+                    fontWeight: FontWeight.w600,
+                    color: kAccent,
+                  ),
+                ),
+            ],
+          ),
+          subtitle: Text(
+            preview,
+            maxLines: 2,
+            overflow: TextOverflow.ellipsis,
+            style: GoogleFonts.exo2(
+              fontSize: 12.5,
+              color: c.textSecondary,
+            ),
+          ),
+          onTap: () {
+            if (isGroup) {
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => GroupChatPage(chatId: chatId),
+                ),
+              );
+            } else {
+              final peerId = (contact['id'] ?? contact['user_id'])?.toString() ?? '';
+              if (peerId.isEmpty) return;
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ChatPage(contactId: peerId),
+                ),
+              );
+            }
+          },
+        );
+      },
+    );
   }
 
   void _onSharedImages() {
@@ -589,20 +801,42 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                       icon: Icons.bolt_rounded,
                       color: accent,
                       text:
-                          'Real-time chats, groups & instant offline queue sync',
+                          'Real-time 1-to-1 & group chats with offline sync queue',
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 9),
+                    _AboutFeatureRow(
+                      icon: Icons.phone_outlined,
+                      color: accent,
+                      text:
+                          'WebRTC voice calling with background alerts & quick replies',
+                    ),
+                    const SizedBox(height: 9),
+                    _AboutFeatureRow(
+                      icon: Icons.draw_outlined,
+                      color: accent,
+                      text:
+                          'Live Type & Draw — type & sketch together in real time',
+                    ),
+                    const SizedBox(height: 9),
                     _AboutFeatureRow(
                       icon: Icons.auto_awesome_outlined,
                       color: accent,
-                      text: 'Aurex AI assistant built right into your chats',
+                      text:
+                          'Aurex AI assistant, image analysis & semantic vector search',
                     ),
-                    const SizedBox(height: 8),
+                    const SizedBox(height: 9),
                     _AboutFeatureRow(
-                      icon: Icons.lock_outline_rounded,
+                      icon: Icons.timer_outlined,
                       color: accent,
                       text:
-                          'Custom privacy controls, read receipts & media sharing',
+                          'Vanish Mode self-destructing messages & scheduled send',
+                    ),
+                    const SizedBox(height: 9),
+                    _AboutFeatureRow(
+                      icon: Icons.wallpaper_rounded,
+                      color: accent,
+                      text:
+                          'Custom per-chat, Home & Live Type wallpapers + dark/light themes',
                     ),
                   ],
                 ),
@@ -1083,11 +1317,14 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                                                     controller:
                                                         _searchController,
                                                     autofocus: true,
-                                                    onChanged: (v) => setState(
-                                                      () => _searchQuery = v
-                                                          .trim()
-                                                          .toLowerCase(),
-                                                    ),
+                                                    onChanged: (v) {
+                                                      setState(
+                                                        () => _searchQuery = v
+                                                            .trim()
+                                                            .toLowerCase(),
+                                                      );
+                                                      _scheduleSemanticSearch(v);
+                                                    },
                                                     cursorColor: c.textPrimary,
                                                     style:
                                                         GoogleFonts.josefinSans(
@@ -1161,13 +1398,17 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                                                   ),
                                                 ),
                                                 const SizedBox(height: 6),
-                                                Row(
+                                                SingleChildScrollView(
+                                                  scrollDirection:
+                                                      Axis.horizontal,
+                                                  child: Row(
                                                   children: [
                                                     for (final entry
                                                         in const [
-                                                      (0, 'All'),
-                                                      (1, 'Unread'),
-                                                      (2, 'Groups'),
+                                                        (0, 'All'),
+                                                        (1, 'Unread'),
+                                                        (2, 'Groups'),
+                                                        (3, 'Meaning'),
                                                     ])
                                                       Padding(
                                                         padding:
@@ -1215,14 +1456,19 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                                                               18,
                                                             ),
                                                           ),
-                                                          onSelected: (_) =>
-                                                              setState(
-                                                            () => _filterIndex =
-                                                                entry.$1,
-                                                          ),
+                                                          onSelected: (_) {
+                                                            setState(
+                                                              () => _filterIndex =
+                                                                  entry.$1,
+                                                            );
+                                                            _scheduleSemanticSearch(
+                                                              _searchQuery,
+                                                            );
+                                                          },
                                                         ),
                                                       ),
                                                   ],
+                                                ),
                                                 ),
                                               ],
                                             ),
@@ -1233,7 +1479,9 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                                     ),
                                   ),
                                   Expanded(
-                                    child: items.isEmpty
+                                    child: _filterIndex == 3
+                                        ? _buildHomeSemanticResults(c)
+                                        : items.isEmpty
                                         ? ListView(
                                             physics:
                                                 const BouncingScrollPhysics(

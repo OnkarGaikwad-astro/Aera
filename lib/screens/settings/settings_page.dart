@@ -2,6 +2,7 @@ import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/media_service.dart';
+import 'package:aera/core/services/scheduled_message_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
 import 'package:aera/screens/auth/login_page.dart';
@@ -536,10 +537,11 @@ class _SettingsPageState extends State<SettingsPage> {
             ),
             const SizedBox(height: 10),
             Text(
-              'Aera Messenger — fast real-time messaging, groups, media sharing, and Aurex AI assistant.',
-              style: GoogleFonts.josefinSans(
+              'Aera Messenger — Across Space & Time.\n\nIncludes real-time 1-to-1 & group messaging, WebRTC voice calling, Live Type & Draw, Aurex AI with semantic vector search, Vanish Mode, scheduled messages, custom wallpapers, and offline-first caching.',
+              style: GoogleFonts.exo2(
                 color: c.textPrimary,
-                fontSize: 14,
+                fontSize: 13.5,
+                height: 1.45,
               ),
             ),
             const SizedBox(height: 12),
@@ -770,10 +772,13 @@ class _SettingsPageState extends State<SettingsPage> {
         ),
         centerTitle: true,
       ),
-      body: ListView(
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.fromLTRB(16, 22, 16, 32),
-        children: [
+      body: Center(
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 680),
+          child: ListView(
+            physics: const BouncingScrollPhysics(),
+            padding: const EdgeInsets.fromLTRB(16, 22, 16, 32),
+            children: [
           // Profile Header
           Column(
             children: [
@@ -1376,6 +1381,102 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
           const SizedBox(height: 18),
+          _SettingsGroup(
+            title: 'Tools & Quick Actions',
+            children: [
+              ValueListenableBuilder<List<Map<String, dynamic>>>(
+                valueListenable: ScheduledMessageService.instance.items,
+                builder: (_, scheduled, _) => _TapSettingTile(
+                  icon: Icons.schedule_send_rounded,
+                  title: 'Scheduled Messages',
+                  subtitle: scheduled.isEmpty
+                      ? 'No queued messages'
+                      : '${scheduled.length} waiting • Tap to clear all',
+                  onTap: scheduled.isEmpty
+                      ? () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Long-press Send in any chat to schedule a message.',
+                              ),
+                              duration: Duration(seconds: 2),
+                            ),
+                          );
+                        }
+                      : () {
+                          HapticFeedback.selectionClick();
+                          for (final item in List.of(scheduled)) {
+                            ScheduledMessageService.instance.cancelScheduled(
+                              item['id']?.toString() ?? '',
+                            );
+                          }
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Cleared all scheduled messages'),
+                              duration: Duration(seconds: 1),
+                            ),
+                          );
+                        },
+                ),
+              ),
+              const _GroupDivider(),
+              ValueListenableBuilder<Map<String, int>>(
+                valueListenable: AppState.instance.vanishTimers,
+                builder: (_, timers, _) => _TapSettingTile(
+                  icon: Icons.timer_outlined,
+                  title: 'Active Vanish Chats',
+                  subtitle: timers.isEmpty
+                      ? 'No active disappearing timers'
+                      : '${timers.length} chat${timers.length == 1 ? '' : 's'} • Tap to turn all off',
+                  onTap: timers.isEmpty
+                      ? () {
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text(
+                                'Enable Vanish Mode from the ⋮ menu in any chat.',
+                              ),
+                              duration: Duration(seconds: 2),
+                            ),
+                          );
+                        }
+                      : () {
+                          HapticFeedback.selectionClick();
+                          for (final cid in timers.keys.toList()) {
+                            AppState.instance.setVanishSeconds(cid, 0);
+                          }
+                          ScaffoldMessenger.of(context).showSnackBar(
+                            const SnackBar(
+                              content: Text('Vanish Mode turned off everywhere'),
+                              duration: Duration(seconds: 1),
+                            ),
+                          );
+                        },
+                ),
+              ),
+              const _GroupDivider(),
+              _TapSettingTile(
+                icon: Icons.format_color_reset_outlined,
+                title: 'Reset All Wallpapers',
+                subtitle: 'Restore default theme on Home, Chats & Live',
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  AppState.instance.setHomeBackground('');
+                  AppState.instance.setLiveBackground('');
+                  for (final cid
+                      in AppState.instance.chatBackgrounds.value.keys.toList()) {
+                    AppState.instance.setChatBackground(cid, '');
+                  }
+                  ScaffoldMessenger.of(context).showSnackBar(
+                    const SnackBar(
+                      content: Text('All wallpapers reset to default'),
+                      duration: Duration(seconds: 1),
+                    ),
+                  );
+                },
+              ),
+            ],
+          ),
+          const SizedBox(height: 18),
           _CreatorCard(
             onCopyLink: (label, url) async {
               HapticFeedback.lightImpact();
@@ -1419,6 +1520,8 @@ class _SettingsPageState extends State<SettingsPage> {
             ],
           ),
         ],
+      ),
+      ),
       ),
     );
   }

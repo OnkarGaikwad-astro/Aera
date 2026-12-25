@@ -305,78 +305,81 @@ class ScheduledMessagesInChat extends StatelessWidget {
         final list = ScheduledMessageService.instance.forChat(chatId);
         if (list.isEmpty) return const SizedBox.shrink();
 
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.end,
-            mainAxisSize: MainAxisSize.min,
-            children: list.map((m) {
-              final msg = m['msg']?.toString() ?? '';
-              final whenMs = (m['scheduled_at_ms'] as num?)?.toInt() ?? 0;
-              return Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: GestureDetector(
-                  onTap: () => showScheduledMessagesListSheet(
-                    context,
-                    chatId: chatId,
-                  ),
-                  child: ConstrainedBox(
-                    constraints: BoxConstraints(
-                      maxWidth: MediaQuery.sizeOf(context).width * 0.78,
+        return SizedBox(
+          width: double.infinity,
+          child: Padding(
+            padding: const EdgeInsets.fromLTRB(12, 4, 12, 6),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: list.map((m) {
+                final msg = m['msg']?.toString() ?? '';
+                final whenMs = (m['scheduled_at_ms'] as num?)?.toInt() ?? 0;
+                return Padding(
+                  padding: const EdgeInsets.only(top: 6),
+                  child: GestureDetector(
+                    onTap: () => showScheduledMessagesListSheet(
+                      context,
+                      chatId: chatId,
                     ),
-                    child: Opacity(
-                      opacity: 0.84,
-                      child: Container(
-                        padding: const EdgeInsets.fromLTRB(13, 9, 12, 7),
-                        decoration: BoxDecoration(
-                          color: kSentBubbleColor,
-                          borderRadius: const BorderRadius.only(
-                            topLeft: Radius.circular(14),
-                            topRight: Radius.circular(14),
-                            bottomLeft: Radius.circular(14),
-                            bottomRight: Radius.circular(4),
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        maxWidth: MediaQuery.sizeOf(context).width * 0.78,
+                      ),
+                      child: Opacity(
+                        opacity: 0.84,
+                        child: Container(
+                          padding: const EdgeInsets.fromLTRB(13, 9, 12, 7),
+                          decoration: const BoxDecoration(
+                            color: kSentBubbleColor,
+                            borderRadius: BorderRadius.only(
+                              topLeft: Radius.circular(14),
+                              topRight: Radius.circular(14),
+                              bottomLeft: Radius.circular(4),
+                              bottomRight: Radius.circular(14),
+                            ),
                           ),
-                        ),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.end,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              msg,
-                              style: GoogleFonts.josefinSans(
-                                color: Colors.black,
-                                fontSize: 15,
-                                fontWeight: FontWeight.w500,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                msg,
+                                style: GoogleFonts.josefinSans(
+                                  color: Colors.black,
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w500,
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 3),
-                            Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                const Icon(
-                                  Icons.schedule_rounded,
-                                  size: 11.5,
-                                  color: Colors.black54,
-                                ),
-                                const SizedBox(width: 3),
-                                Text(
-                                  ScheduledMessageService.formatWhen(whenMs),
-                                  style: GoogleFonts.exo2(
+                              const SizedBox(height: 3),
+                              Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  const Icon(
+                                    Icons.schedule_rounded,
+                                    size: 11.5,
                                     color: Colors.black54,
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w500,
                                   ),
-                                ),
-                              ],
-                            ),
-                          ],
+                                  const SizedBox(width: 3),
+                                  Text(
+                                    ScheduledMessageService.formatWhen(whenMs),
+                                    style: GoogleFonts.exo2(
+                                      color: Colors.black54,
+                                      fontSize: 10.5,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              );
-            }).toList(),
+                );
+              }).toList(),
+            ),
           ),
         );
       },

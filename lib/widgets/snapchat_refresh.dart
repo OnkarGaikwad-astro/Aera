@@ -22,16 +22,18 @@ class SnapchatStyleRefresh extends StatefulWidget {
 }
 
 class _SnapchatStyleRefreshState extends State<SnapchatStyleRefresh>
-    with SingleTickerProviderStateMixin {
-  static const double _triggerExtent = 82.0;
-  static const double _maxExtent = 122.0;
+    with TickerProviderStateMixin {
+  static const double _triggerExtent = 104.0;
+  static const double _maxExtent = 148.0;
 
   late final AnimationController _animController;
+  late final AnimationController _flyController;
   Timer? _holdHapticTimer;
   int _holdStep = 0;
   double _pullExtent = 0.0;
   bool _armed = false;
   bool _isRefreshing = false;
+  bool _isFlying = false;
   bool _justCompleted = false;
 
   @override
@@ -39,14 +41,24 @@ class _SnapchatStyleRefreshState extends State<SnapchatStyleRefresh>
     super.initState();
     _animController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1400),
+      duration: const Duration(milliseconds: 1150),
     );
+    _flyController = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 950),
+    )..addStatusListener((status) {
+        if (status == AnimationStatus.completed && mounted) {
+          setState(() => _isFlying = false);
+          _flyController.reset();
+        }
+      });
   }
 
   @override
   void dispose() {
     _stopHoldHaptics();
     _animController.dispose();
+    _flyController.dispose();
     super.dispose();
   }
 
@@ -74,8 +86,6 @@ class _SnapchatStyleRefreshState extends State<SnapchatStyleRefresh>
     final progress = (_pullExtent / _triggerExtent).clamp(0.0, 1.0);
     final holdFactor = (_holdStep / 10.0).clamp(0.0, 1.0);
     final intensity = (progress * 0.55 + holdFactor * 0.45).clamp(0.0, 1.0);
-
-    // Gradually speed up cadence from 190ms down to 65ms
     final intervalMs = (190 - (intensity * 125)).round().clamp(65, 190);
 
     _holdHapticTimer = Timer(Duration(milliseconds: intervalMs), () {
@@ -113,8 +123,12 @@ class _SnapchatStyleRefreshState extends State<SnapchatStyleRefresh>
     if (AppState.instance.hapticsEnabled.value) {
       HapticFeedback.heavyImpact();
     }
+
+    // Launch the paper plane across the Home page over the contact tiles!
+    _flyController.forward(from: 0.0);
     setState(() {
       _isRefreshing = true;
+      _isFlying = true;
       _justCompleted = false;
       _pullExtent = _triggerExtent;
     });
@@ -125,6 +139,9 @@ class _SnapchatStyleRefreshState extends State<SnapchatStyleRefresh>
     } finally {
       if (mounted) {
         _animController.stop();
+        if (AppState.instance.hapticsEnabled.value) {
+          HapticFeedback.lightImpact();
+        }
         setState(() {
           _isRefreshing = false;
           _justCompleted = true;
@@ -142,13 +159,30 @@ class _SnapchatStyleRefreshState extends State<SnapchatStyleRefresh>
     }
   }
 
+  double _applyResistance(double raw) {
+    if (raw <= _triggerExtent) return raw.clamp(0.0, _triggerExtent);
+    final extra = raw - _triggerExtent;
+    return (_triggerExtent + extra * 0.40).clamp(0.0, _maxExtent);
+  }
+
   bool _onScrollNotification(ScrollNotification notification) {
     if (_isRefreshing || _justCompleted) return false;
 
     if (notification is ScrollUpdateNotification) {
+      final isDragging = notification.dragDetails != null;
       final pixels = notification.metrics.pixels;
+
+      // User just lifted their finger while armed — fire immediately before
+      // BouncingScrollPhysics springs back and clears _armed!
+      if (!isDragging && _armed) {
+        _stopHoldHaptics();
+        _triggerRefresh();
+        return false;
+      }
+
       if (pixels < 0) {
-        final next = (-pixels).clamp(0.0, _maxExtent);
+        if (!isDragging) return false;
+        final next = _applyResistance(-pixels);
         final nextArmed = next >= _triggerExtent;
         if (nextArmed && !_armed && AppState.instance.hapticsEnabled.value) {
           HapticFeedback.heavyImpact();
@@ -170,9 +204,15 @@ class _SnapchatStyleRefreshState extends State<SnapchatStyleRefresh>
         });
       }
     } else if (notification is OverscrollNotification) {
-      if (notification.overscroll < 0) {
+      final isDragging = notification.dragDetails != null;
+      if (!isDragging && _armed) {
+        _stopHoldHaptics();
+        _triggerRefresh();
+        return false;
+      }
+      if (notification.overscroll < 0 && isDragging) {
         final next =
-            (_pullExtent - notification.overscroll * 0.6).clamp(0.0, _maxExtent);
+            _applyResistance(_pullExtent - notification.overscroll * 0.62);
         final nextArmed = next >= _triggerExtent;
         if (nextArmed && !_armed && AppState.instance.hapticsEnabled.value) {
           HapticFeedback.heavyImpact();
@@ -203,164 +243,270 @@ class _SnapchatStyleRefreshState extends State<SnapchatStyleRefresh>
   Widget build(BuildContext context) {
     final c = AppThemeColors.of(context);
     final progress = (_pullExtent / _triggerExtent).clamp(0.0, 1.0);
-    final headerHeight =
-        (_isRefreshing || _justCompleted) ? _triggerExtent : _pullExtent;
-    final accent = c.isDark ? kPendingBubbleColor : kPrimaryVariant;
+    final headerHeight = (_isRefreshing || _justCompleted)
+        ? (_isFlying ? 42.0 : _triggerExtent)
+        : _pullExtent;
 
-    final statusText = _justCompleted
+    final bodyColor = _justCompleted
+        ? const Color(0xFF34D399)
+        : (c.isDark ? const Color(0xFFEEF3FA) : Colors.white);
+    final finColor = _justCompleted
+        ? const Color(0xFF16A34A)
+        : (_armed || _isRefreshing ? kAccent : kPendingBubbleColor);
+    final outlineColor = _justCompleted
+        ? const Color(0xFF0C3B28)
+        : const Color(0xFF0C1830);
+
+    final label = _justCompleted
         ? 'Updated'
         : (_isRefreshing
-            ? 'Syncing...'
+            ? 'Syncing…'
             : (_armed ? 'Release!' : 'Pull to refresh'));
 
     return NotificationListener<ScrollNotification>(
       onNotification: _onScrollNotification,
-      child: Column(
+      child: Stack(
+        clipBehavior: Clip.none,
         children: [
-          AnimatedContainer(
-            duration: Duration(
-              milliseconds:
-                  _isRefreshing || _justCompleted || _pullExtent == 0 ? 250 : 0,
-            ),
-            curve: Curves.easeOutCubic,
-            height: headerHeight,
-            width: double.infinity,
-            clipBehavior: Clip.hardEdge,
-            decoration: BoxDecoration(
-              gradient: headerHeight > 4
-                  ? LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        (_justCompleted
-                                ? const Color(0xFF4ADE80)
-                                : (_armed || _isRefreshing
-                                    ? kAccentVariant
-                                    : accent))
-                            .withValues(alpha: 0.26 * progress),
-                        Colors.transparent,
-                      ],
-                    )
-                  : null,
-            ),
-            child: headerHeight <= 4
-                ? const SizedBox.shrink()
-                : FittedBox(
-                    fit: BoxFit.scaleDown,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 5),
-                      child: AnimatedBuilder(
-                        animation: _animController,
-                        builder: (_, _) {
-                          final t = _animController.value;
-                          final holdIntensity = _pullExtent >= 18.0 &&
-                                  !_isRefreshing &&
-                                  !_justCompleted
-                              ? (progress * 0.55 +
-                                      (_holdStep / 10.0).clamp(0.0, 1.0) * 0.45)
-                                  .clamp(0.0, 1.0)
-                              : 0.0;
-                          final shakeX = holdIntensity > 0
-                              ? math.sin(t * 28 * math.pi) *
-                                  (0.8 + holdIntensity * 2.6)
-                              : 0.0;
-                          final shakeY = holdIntensity > 0
-                              ? math.cos(t * 22 * math.pi) *
-                                  (0.5 + holdIntensity * 1.6)
-                              : 0.0;
-                          final shakeAngle = holdIntensity > 0
-                              ? math.sin(t * 24 * math.pi) *
-                                  (0.02 + holdIntensity * 0.06)
-                              : 0.0;
+          Column(
+            children: [
+              AnimatedContainer(
+                duration: Duration(
+                  milliseconds: _isRefreshing ||
+                          _justCompleted ||
+                          _pullExtent == 0
+                      ? 220
+                      : 0,
+                ),
+                curve: Curves.easeOutCubic,
+                height: headerHeight,
+                width: double.infinity,
+                clipBehavior: Clip.hardEdge,
+                decoration: BoxDecoration(
+                  gradient: headerHeight > 8
+                      ? LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          colors: [
+                            finColor.withValues(alpha: 0.18 * progress),
+                            Colors.transparent,
+                          ],
+                        )
+                      : null,
+                ),
+                child: headerHeight <= 4
+                    ? const SizedBox.shrink()
+                    : FittedBox(
+                        fit: BoxFit.scaleDown,
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 5),
+                          child: AnimatedBuilder(
+                            animation: _animController,
+                            builder: (_, _) {
+                              final t = _animController.value;
+                              final holdIntensity = _pullExtent >= 18.0 &&
+                                      !_isRefreshing &&
+                                      !_justCompleted
+                                  ? (progress * 0.55 +
+                                          (_holdStep / 10.0).clamp(0.0, 1.0) *
+                                              0.45)
+                                      .clamp(0.0, 1.0)
+                                  : 0.0;
 
-                          final hoverX = _isRefreshing
-                              ? math.sin(t * 2 * math.pi) * 5.0
-                              : shakeX;
-                          final hoverY = _isRefreshing
-                              ? math.sin(t * 4 * math.pi) * 2.5
-                              : (_justCompleted
-                                  ? -2.0
-                                  : (1 - progress) * 10.0 + shakeY);
-                          final tilt = _isRefreshing
-                              ? math.cos(t * 2 * math.pi) * 0.09
-                              : shakeAngle;
+                              final shakeX = holdIntensity > 0
+                                  ? math.sin(t * 26 * math.pi) *
+                                      (0.9 + holdIntensity * 2.5)
+                                  : 0.0;
+                              final shakeY = holdIntensity > 0
+                                  ? math.cos(t * 20 * math.pi) *
+                                      (0.5 + holdIntensity * 1.4)
+                                  : 0.0;
+                              final shakeAngle = holdIntensity > 0
+                                  ? math.sin(t * 22 * math.pi) *
+                                      (0.025 + holdIntensity * 0.06)
+                                  : 0.0;
 
-                          return Column(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Transform.translate(
-                                offset: Offset(hoverX, hoverY),
+                              final offsetX = _isRefreshing
+                                  ? math.sin(t * 2 * math.pi) * 3.5
+                                  : shakeX;
+                              final offsetY = _isRefreshing
+                                  ? math.sin(t * 4 * math.pi) * 3.2
+                                  : (_justCompleted
+                                      ? -2.0
+                                      : (1 - progress) * 14.0 + shakeY);
+                              final angle = _isRefreshing
+                                  ? math.cos(t * 2 * math.pi) * 0.07
+                                  : shakeAngle;
+                              final scale = _isRefreshing || _justCompleted
+                                  ? 1.0
+                                  : (0.76 + progress * 0.24);
+
+                              return Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  if (!_isFlying)
+                                    Transform.translate(
+                                      offset: Offset(offsetX, offsetY),
+                                      child: Transform.rotate(
+                                        angle: angle,
+                                        child: Transform.scale(
+                                          scale: scale,
+                                          child: CustomPaint(
+                                            size: const Size(92, 68),
+                                            painter: _PaperPlanePainter(
+                                              topColor: bodyColor,
+                                              foldColor: finColor,
+                                              outlineColor: outlineColor,
+                                              progress: progress,
+                                              isArmed: _armed,
+                                              isRefreshing: _isRefreshing,
+                                              justCompleted: _justCompleted,
+                                              animValue: t,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                  const SizedBox(height: 2),
+                                  AnimatedSwitcher(
+                                    duration:
+                                        const Duration(milliseconds: 140),
+                                    child: Text(
+                                      label,
+                                      key: ValueKey(label),
+                                      style: GoogleFonts.exo2(
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                        letterSpacing: 0.35,
+                                        color: _justCompleted
+                                            ? const Color(0xFF34D399)
+                                            : (_armed || _isRefreshing
+                                                ? kAccentVariant
+                                                : c.textSecondary),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              );
+                            },
+                          ),
+                        ),
+                      ),
+              ),
+              Expanded(child: widget.child),
+            ],
+          ),
+          // Flyover overlay — plane zooms directly over the contact tiles!
+          if (_isFlying)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: _flyController,
+                  builder: (_, _) {
+                    final raw = _flyController.value;
+                    final t = Curves.easeInOutCubic.transform(raw);
+                    return LayoutBuilder(
+                      builder: (_, constraints) {
+                        final w = constraints.maxWidth;
+                        final h = constraints.maxHeight;
+
+                        // Graceful sweeping Bezier path across the contact tiles
+                        final p0 = Offset(w * 0.50, 44);
+                        final p1 = Offset(w * 0.08, h * 0.42);
+                        final p2 = Offset(w * 0.66, h * 0.14);
+                        final p3 = Offset(w + 130, h * 0.48);
+
+                        Offset bezier(double u) {
+                          final mu = 1 - u;
+                          return p0 * (mu * mu * mu) +
+                              p1 * (3 * mu * mu * u) +
+                              p2 * (3 * mu * u * u) +
+                              p3 * (u * u * u);
+                        }
+
+                        final pos = bezier(t);
+                        final ahead = bezier((t + 0.02).clamp(0.0, 1.0));
+                        final dx = ahead.dx - pos.dx;
+                        final dy = ahead.dy - pos.dy;
+                        final angle = math.atan2(dy, dx) + 0.31;
+                        final scale = t < 0.1
+                            ? (1.0 - (0.04 * (t / 0.1)))
+                            : (1.0 + math.sin(t * math.pi) * 0.38);
+                        final opacity =
+                            t > 0.80 ? ((1 - t) / 0.20).clamp(0.0, 1.0) : 1.0;
+
+                        return Stack(
+                          clipBehavior: Clip.none,
+                          children: [
+                            // Smooth tapering ribbon contrail + subtle twinkling dots
+                            CustomPaint(
+                              size: Size(w, h),
+                              painter: _FlightTrailPainter(
+                                p0: p0,
+                                p1: p1,
+                                p2: p2,
+                                p3: p3,
+                                progress: t,
+                                opacity: opacity,
+                              ),
+                            ),
+                            // Flying paper plane soaring over the contact list
+                            Positioned(
+                              left: pos.dx - 46,
+                              top: pos.dy - 34,
+                              child: Opacity(
+                                opacity: opacity,
                                 child: Transform.rotate(
-                                  angle: tilt,
-                                  child: CustomPaint(
-                                    size: const Size(88, 48),
-                                    painter: _SnapchatBuddyPainter(
-                                      bodyColor: accent,
-                                      visorColor:
-                                          c.isDark ? kBackground : Colors.white,
-                                      eyeColor: c.isDark
-                                          ? kTextPrimary
-                                          : kPrimaryVariant,
-                                      sparkColor: _justCompleted
-                                          ? const Color(0xFF4ADE80)
-                                          : kAccentVariant,
-                                      progress: progress,
-                                      isArmed: _armed,
-                                      isRefreshing: _isRefreshing,
-                                      justCompleted: _justCompleted,
-                                      animValue: t,
+                                  angle: angle,
+                                  child: Transform.scale(
+                                    scale: scale,
+                                    child: CustomPaint(
+                                      size: const Size(92, 68),
+                                      painter: _PaperPlanePainter(
+                                        topColor: c.isDark
+                                            ? const Color(0xFFEEF3FA)
+                                            : Colors.white,
+                                        foldColor: kAccent,
+                                        outlineColor: const Color(0xFF0C1830),
+                                        progress: 1.0,
+                                        isArmed: true,
+                                        isRefreshing: true,
+                                        justCompleted: false,
+                                        animValue: raw,
+                                      ),
                                     ),
                                   ),
                                 ),
                               ),
-                              const SizedBox(height: 2),
-                              AnimatedSwitcher(
-                                duration: const Duration(milliseconds: 140),
-                                child: Text(
-                                  statusText,
-                                  key: ValueKey(statusText),
-                                  style: GoogleFonts.spaceGrotesk(
-                                    fontSize: 10.5,
-                                    fontWeight: FontWeight.w600,
-                                    letterSpacing: 0.35,
-                                    color: _justCompleted
-                                        ? const Color(0xFF4ADE80)
-                                        : (_armed || _isRefreshing
-                                            ? kAccentVariant
-                                            : c.textSecondary),
-                                  ),
-                                ),
-                              ),
-                            ],
-                          );
-                        },
-                      ),
-                    ),
-                  ),
-          ),
-          Expanded(child: widget.child),
+                            ),
+                          ],
+                        );
+                      },
+                    );
+                  },
+                ),
+              ),
+            ),
         ],
       ),
     );
   }
 }
 
-class _SnapchatBuddyPainter extends CustomPainter {
-  final Color bodyColor;
-  final Color visorColor;
-  final Color eyeColor;
-  final Color sparkColor;
+class _PaperPlanePainter extends CustomPainter {
+  final Color topColor;
+  final Color foldColor;
+  final Color outlineColor;
   final double progress;
   final bool isArmed;
   final bool isRefreshing;
   final bool justCompleted;
   final double animValue;
 
-  const _SnapchatBuddyPainter({
-    required this.bodyColor,
-    required this.visorColor,
-    required this.eyeColor,
-    required this.sparkColor,
+  const _PaperPlanePainter({
+    required this.topColor,
+    required this.foldColor,
+    required this.outlineColor,
     required this.progress,
     required this.isArmed,
     required this.isRefreshing,
@@ -370,152 +516,159 @@ class _SnapchatBuddyPainter extends CustomPainter {
 
   @override
   void paint(Canvas canvas, Size size) {
-    final w = size.width;
-    final h = size.height;
-    final cx = w / 2;
-    final cy = h * 0.56;
+    final sx = size.width / 110;
+    final sy = size.height / 80;
 
-    // Highlighted dual-layer aurora glow when armed, refreshing, or completed
-    if (isArmed || isRefreshing || justCompleted) {
-      final outerHalo = Paint()
-        ..color = sparkColor.withValues(alpha: justCompleted ? 0.42 : 0.34)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 16);
-      canvas.drawCircle(Offset(cx, cy), 22, outerHalo);
+    Offset pt(double x, double y) => Offset(x * sx, y * sy);
 
-      final innerHalo = Paint()
-        ..color = kAccent.withValues(alpha: 0.45)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 7);
-      canvas.drawCircle(Offset(cx, cy), 14, innerHalo);
-    }
-
-    // Orbiting cosmic particles while refreshing
-    if (isRefreshing) {
-      for (int i = 0; i < 4; i++) {
-        final angle = (animValue * 2 * math.pi) + (i * math.pi / 2);
-        final ox = cx + math.cos(angle) * 26;
-        final oy = cy + math.sin(angle) * 11;
-        canvas.drawCircle(
-          Offset(ox, oy),
-          i.isEven ? 2.2 : 1.5,
-          Paint()..color = sparkColor.withValues(alpha: 0.75),
-        );
-      }
-    } else if (isArmed && !justCompleted) {
-      canvas.drawCircle(Offset(cx - 24, cy - 6), 2.1, Paint()..color = sparkColor);
-      canvas.drawCircle(Offset(cx + 24, cy - 6), 2.1, Paint()..color = sparkColor);
-    }
-
-    // Thruster flame underneath while syncing
-    if (isRefreshing) {
-      final flameLen = 6.0 + 4.0 * math.sin(animValue * 8 * math.pi).abs();
-      final flame = Path()
-        ..moveTo(cx - 5, cy + 12)
-        ..lineTo(cx, cy + 12 + flameLen)
-        ..lineTo(cx + 5, cy + 12)
-        ..close();
-      canvas.drawPath(
-        flame,
-        Paint()..color = sparkColor.withValues(alpha: 0.85),
+    // Animated trail dots while armed or syncing
+    if (isRefreshing || isArmed) {
+      final pulse = isRefreshing
+          ? 0.45 + 0.55 * math.sin(animValue * 4 * math.pi).abs()
+          : 0.7;
+      canvas.drawCircle(
+        pt(20, 54),
+        3.0 * sx,
+        Paint()..color = kAccentVariant.withValues(alpha: pulse * 0.85),
+      );
+      canvas.drawCircle(
+        pt(30, 58),
+        2.3 * sx,
+        Paint()..color = kAccent.withValues(alpha: pulse * 0.75),
       );
     }
 
-    // Waving hands when armed or refreshing
-    if (isArmed || isRefreshing || justCompleted) {
-      final wave = isRefreshing ? math.sin(animValue * 4 * math.pi) * 3 : 3.0;
-      final handPaint = Paint()
-        ..color = justCompleted ? sparkColor : bodyColor
-        ..strokeWidth = 2.5
-        ..strokeCap = StrokeCap.round;
-      canvas.drawLine(
-        Offset(cx - 12, cy + 3),
-        Offset(cx - 19, cy - 2 - wave),
-        handPaint,
-      );
-      canvas.drawLine(
-        Offset(cx + 12, cy + 3),
-        Offset(cx + 19, cy - 2 + wave),
-        handPaint,
-      );
-    }
+    // Outer paper plane wing silhouette
+    final plane = Path()
+      ..moveTo(18 * sx, 39 * sy)
+      ..lineTo(90 * sx, 16 * sy)
+      ..lineTo(66 * sx, 64 * sy)
+      ..lineTo(50 * sx, 47 * sy)
+      ..close();
 
-    // Rounded buddy body
-    final bodyRect = RRect.fromLTRBAndCorners(
-      cx - 13.5,
-      cy - 12,
-      cx + 13.5,
-      cy + 12,
-      topLeft: const Radius.circular(13.5),
-      topRight: const Radius.circular(13.5),
-      bottomLeft: const Radius.circular(9),
-      bottomRight: const Radius.circular(9),
-    );
-    canvas.drawRRect(
-      bodyRect,
-      Paint()..color = justCompleted ? sparkColor : bodyColor,
+    canvas.drawShadow(plane, Colors.black.withValues(alpha: 0.30), 5, true);
+    canvas.drawPath(plane, Paint()..color = topColor);
+    canvas.drawPath(
+      plane,
+      Paint()
+        ..color = outlineColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.3
+        ..strokeJoin = StrokeJoin.round,
     );
 
-    // Visor
-    final visorRect = RRect.fromRectAndRadius(
-      Rect.fromCenter(
-        center: Offset(cx, cy),
-        width: 19,
-        height: 10,
-      ),
-      const Radius.circular(5),
+    // Shaded center fold
+    final fold = Path()
+      ..moveTo(90 * sx, 16 * sy)
+      ..lineTo(50 * sx, 47 * sy)
+      ..lineTo(47 * sx, 61 * sy)
+      ..lineTo(58 * sx, 51 * sy)
+      ..close();
+    canvas.drawPath(fold, Paint()..color = foldColor);
+    canvas.drawPath(
+      fold,
+      Paint()
+        ..color = outlineColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 2.1
+        ..strokeJoin = StrokeJoin.round,
     );
-    canvas.drawRRect(visorRect, Paint()..color = visorColor);
 
     if (justCompleted) {
-      // Crisp checkmark inside visor
-      final checkPaint = Paint()
-        ..color = sparkColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0
-        ..strokeCap = StrokeCap.round
-        ..strokeJoin = StrokeJoin.round;
       final check = Path()
-        ..moveTo(cx - 4.2, cy + 0.2)
-        ..lineTo(cx - 1.2, cy + 3.0)
-        ..lineTo(cx + 4.5, cy - 2.6);
-      canvas.drawPath(check, checkPaint);
-    } else if (isArmed || isRefreshing) {
-      // Joyful ^ ^ eyes
-      final arcPaint = Paint()
-        ..color = sparkColor
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.9
-        ..strokeCap = StrokeCap.round;
-      canvas.drawArc(
-        Rect.fromCenter(center: Offset(cx - 4.2, cy + 1), width: 4.5, height: 4),
-        math.pi,
-        math.pi,
-        false,
-        arcPaint,
+        ..moveTo(46 * sx, 42 * sy)
+        ..lineTo(52 * sx, 48 * sy)
+        ..lineTo(64 * sx, 35 * sy);
+      canvas.drawPath(
+        check,
+        Paint()
+          ..color = const Color(0xFF0C3B28)
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.2
+          ..strokeCap = StrokeCap.round
+          ..strokeJoin = StrokeJoin.round,
       );
-      canvas.drawArc(
-        Rect.fromCenter(center: Offset(cx + 4.2, cy + 1), width: 4.5, height: 4),
-        math.pi,
-        math.pi,
-        false,
-        arcPaint,
-      );
-    } else {
-      // Curious tracking eyes peeking down while pulling
-      final dy = (1 - progress) * 1.4;
-      final eyePaint = Paint()..color = eyeColor;
-      canvas.drawCircle(Offset(cx - 4.2, cy + dy), 1.75, eyePaint);
-      canvas.drawCircle(Offset(cx + 4.2, cy + dy), 1.75, eyePaint);
     }
   }
 
   @override
-  bool shouldRepaint(covariant _SnapchatBuddyPainter oldDelegate) {
+  bool shouldRepaint(covariant _PaperPlanePainter oldDelegate) {
     return oldDelegate.progress != progress ||
         oldDelegate.isArmed != isArmed ||
         oldDelegate.isRefreshing != isRefreshing ||
         oldDelegate.justCompleted != justCompleted ||
         oldDelegate.animValue != animValue ||
-        oldDelegate.bodyColor != bodyColor ||
-        oldDelegate.visorColor != visorColor;
+        oldDelegate.topColor != topColor ||
+        oldDelegate.foldColor != foldColor ||
+        oldDelegate.outlineColor != outlineColor;
+  }
+}
+
+class _FlightTrailPainter extends CustomPainter {
+  final Offset p0;
+  final Offset p1;
+  final Offset p2;
+  final Offset p3;
+  final double progress;
+  final double opacity;
+
+  const _FlightTrailPainter({
+    required this.p0,
+    required this.p1,
+    required this.p2,
+    required this.p3,
+    required this.progress,
+    required this.opacity,
+  });
+
+  Offset _bezier(double u) {
+    final mu = 1 - u;
+    return p0 * (mu * mu * mu) +
+        p1 * (3 * mu * mu * u) +
+        p2 * (3 * mu * u * u) +
+        p3 * (u * u * u);
+  }
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    if (progress <= 0.02) return;
+    final tailStart = (progress - 0.36).clamp(0.0, progress);
+    const segments = 24;
+
+    for (int i = 0; i < segments; i++) {
+      final t0 = tailStart + (progress - tailStart) * (i / segments);
+      final t1 = tailStart + (progress - tailStart) * ((i + 1) / segments);
+      final frac = (i + 1) / segments;
+      final paint = Paint()
+        ..color = (i.isEven ? kAccent : kAccentVariant)
+            .withValues(alpha: frac * 0.62 * opacity)
+        ..strokeWidth = 1.6 + frac * 3.8
+        ..strokeCap = StrokeCap.round
+        ..style = PaintingStyle.stroke;
+      canvas.drawLine(_bezier(t0), _bezier(t1), paint);
+    }
+
+    // Subtle twinkling trail sparks behind the plane
+    for (int s = 1; s <= 4; s++) {
+      final u = (progress - s * 0.065).clamp(0.0, 1.0);
+      if (u <= 0) continue;
+      final pt = _bezier(u);
+      final offset = Offset(
+        pt.dx + (s.isEven ? 10.0 : -11.0),
+        pt.dy + (s.isOdd ? 9.0 : -8.0),
+      );
+      final r = (3.4 - s * 0.5).clamp(1.4, 3.5);
+      canvas.drawCircle(
+        offset,
+        r,
+        Paint()
+          ..color = kAccentVariant.withValues(alpha: (1 - s / 5.0) * 0.72 * opacity),
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _FlightTrailPainter oldDelegate) {
+    return oldDelegate.progress != progress || oldDelegate.opacity != opacity;
   }
 }

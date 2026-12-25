@@ -777,9 +777,12 @@ class _LiveTypePageState extends State<LiveTypePage> {
           value: AppState.instance.getEffectiveLiveBackground(widget.chatId),
           scrimOpacity: 0.45,
           child: SafeArea(
-            child: Padding(
-              padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
-              child: Column(
+            child: Center(
+              child: ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 760),
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                  child: Column(
                 children: [
                   // Clean mode toggle: Type | Draw
                   Container(
@@ -826,6 +829,8 @@ class _LiveTypePageState extends State<LiveTypePage> {
                   ),
                 ],
               ),
+            ),
+            ),
             ),
           ),
         ),

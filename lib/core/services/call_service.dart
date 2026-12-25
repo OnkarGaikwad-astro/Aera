@@ -148,6 +148,8 @@ class CallService {
     return {
       'iceServers': _defaultIceServers,
       'sdpSemantics': 'unified-plan',
+      'iceCandidatePoolSize': 4,
+      'bundlePolicy': 'max-bundle',
     };
   }
 
@@ -379,21 +381,23 @@ class CallService {
       };
 
       if (topic != null && topic.isNotEmpty) {
-        await http.post(
-          Uri.parse(AppConstants.notificationServerUrl),
-          headers: {'Content-Type': 'application/json'},
-          body: jsonEncode({
-            'topic': topic,
-            'title': title,
-            'body': body,
-            'send_id': callPayload['chat_id']?.toString() ?? topic,
-            'chat_id': callPayload['chat_id']?.toString() ?? topic,
-            'sender_id': _myEmail,
-            'sender_name': _myName,
-            'sender_pic': callPayload['group_pic']?.toString() ?? _myPic,
-            'extra_data': extraData,
-          }),
-        );
+        await http
+            .post(
+              Uri.parse(AppConstants.notificationServerUrl),
+              headers: {'Content-Type': 'application/json'},
+              body: jsonEncode({
+                'topic': topic,
+                'title': title,
+                'body': body,
+                'send_id': callPayload['chat_id']?.toString() ?? topic,
+                'chat_id': callPayload['chat_id']?.toString() ?? topic,
+                'sender_id': _myEmail,
+                'sender_name': _myName,
+                'sender_pic': callPayload['group_pic']?.toString() ?? _myPic,
+                'extra_data': extraData,
+              }),
+            )
+            .timeout(const Duration(seconds: 6));
         return;
       }
 
@@ -401,21 +405,23 @@ class CallService {
       final tokens = await chatApi.getUserTokens(targetEmail);
       await Future.wait(
         tokens.map(
-          (tok) => http.post(
-            Uri.parse(AppConstants.notificationServerUrl),
-            headers: {'Content-Type': 'application/json'},
-            body: jsonEncode({
-              'token': tok,
-              'title': title,
-              'body': body,
-              'send_id': _myEmail,
-              'chat_id': callPayload['chat_id']?.toString() ?? '',
-              'sender_id': _myEmail,
-              'sender_name': _myName,
-              'sender_pic': _myPic,
-              'extra_data': extraData,
-            }),
-          ),
+          (tok) => http
+              .post(
+                Uri.parse(AppConstants.notificationServerUrl),
+                headers: {'Content-Type': 'application/json'},
+                body: jsonEncode({
+                  'token': tok,
+                  'title': title,
+                  'body': body,
+                  'send_id': _myEmail,
+                  'chat_id': callPayload['chat_id']?.toString() ?? '',
+                  'sender_id': _myEmail,
+                  'sender_name': _myName,
+                  'sender_pic': _myPic,
+                  'extra_data': extraData,
+                }),
+              )
+              .timeout(const Duration(seconds: 6)),
         ),
       );
     } catch (_) {}
@@ -518,14 +524,15 @@ class CallService {
         'caller_pic': _myPic,
         'is_group': false,
       };
-      await _sendInboxSignal(peerEmail, 'incoming_call', payload);
-      unawaited(
+      // Fire inbox broadcast and FCM call push in parallel for fastest ringing
+      await Future.wait([
+        _sendInboxSignal(peerEmail, 'incoming_call', payload),
         _sendCallPush(
           targetEmail: peerEmail,
           event: 'incoming_call',
           callPayload: payload,
         ),
-      );
+      ]);
       _startRingTimeout();
       return true;
     } catch (e) {
