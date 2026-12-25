@@ -32,6 +32,8 @@ class MessageBubble extends StatelessWidget {
   final VoidCallback? onSelect;
   final bool selectionMode;
   final bool isSelected;
+  final bool samePrevSender;
+  final bool sameNextSender;
   final VoidCallback? onToggleSelect;
   final VoidCallback? onDeleteForEveryone;
   final VoidCallback? onDeleteForMe;
@@ -53,6 +55,8 @@ class MessageBubble extends StatelessWidget {
     this.onSelect,
     this.selectionMode = false,
     this.isSelected = false,
+    this.samePrevSender = false,
+    this.sameNextSender = false,
     this.onToggleSelect,
     this.onDeleteForEveryone,
     this.onDeleteForMe,
@@ -616,7 +620,8 @@ class MessageBubble extends StatelessWidget {
         ? kSentBubbleColor
         : (isAurexAi ? kAurexBubbleColor : kReceivedBubbleColor);
 
-    final bool showGroupSender = !isSentByMe && (isGroup || isAurexAi);
+    final bool showGroupSender =
+        !isSentByMe && (isGroup || isAurexAi) && !samePrevSender;
     final String senderPic = isAurexAi
         ? AppConstants.aiAvatarUrl
         : (message['sender_prof_pic']?.toString() ??
@@ -818,26 +823,37 @@ class MessageBubble extends StatelessWidget {
     }
 
     // Standard text message
+    final double bottomGap = sameNextSender ? 3 : 10;
+    final BorderRadius bubbleRadius = isSentByMe
+        ? BorderRadius.only(
+            topLeft: const Radius.circular(15),
+            bottomLeft: const Radius.circular(15),
+            topRight: samePrevSender
+                ? const Radius.circular(5)
+                : Radius.zero,
+            bottomRight: sameNextSender
+                ? const Radius.circular(5)
+                : const Radius.circular(15),
+          )
+        : BorderRadius.only(
+            topRight: const Radius.circular(15),
+            bottomRight: const Radius.circular(15),
+            topLeft: samePrevSender
+                ? const Radius.circular(5)
+                : Radius.zero,
+            bottomLeft: sameNextSender
+                ? const Radius.circular(5)
+                : const Radius.circular(15),
+          );
+
     return Padding(
-      padding: const EdgeInsets.only(left: 12, right: 12, bottom: 10),
+      padding: EdgeInsets.only(left: 12, right: 12, bottom: bottomGap),
       child: Align(
         alignment: isSentByMe ? Alignment.topRight : Alignment.topLeft,
         child: Container(
           constraints: const BoxConstraints(maxWidth: 270),
           decoration: BoxDecoration(
-            borderRadius: isSentByMe
-                ? const BorderRadius.only(
-                    bottomLeft: Radius.circular(15),
-                    topLeft: Radius.circular(15),
-                    bottomRight: Radius.circular(15),
-                    topRight: Radius.zero,
-                  )
-                : const BorderRadius.only(
-                    bottomLeft: Radius.circular(15),
-                    topLeft: Radius.zero,
-                    bottomRight: Radius.circular(15),
-                    topRight: Radius.circular(15),
-                  ),
+            borderRadius: bubbleRadius,
             color: bubbleColor,
           ),
           padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),

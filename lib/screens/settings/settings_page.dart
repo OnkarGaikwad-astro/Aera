@@ -943,6 +943,17 @@ class _SettingsPageState extends State<SettingsPage> {
                   onChanged: AppState.instance.setShowOnlineStrip,
                 ),
               ),
+              const _GroupDivider(),
+              ValueListenableBuilder<bool>(
+                valueListenable: AppState.instance.smartBubbleGrouping,
+                builder: (_, grouped, _) => _SwitchSettingTile(
+                  icon: Icons.layers_outlined,
+                  title: 'Smart Bubble Grouping',
+                  subtitle: 'Tighter spacing for consecutive messages',
+                  value: grouped,
+                  onChanged: AppState.instance.setSmartBubbleGrouping,
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 18),

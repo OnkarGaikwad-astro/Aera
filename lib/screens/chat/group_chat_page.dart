@@ -1341,6 +1341,30 @@ class _GroupChatPageState extends State<GroupChatPage>
                                   realIndex,
                                 );
 
+                                final groupingOn =
+                                    AppState.instance.smartBubbleGrouping.value;
+                                String senderKey(Map<String, dynamic> m) =>
+                                    m['user_sent'] == 'yes'
+                                        ? '__me__'
+                                        : (m['sender_id']?.toString() ??
+                                            m['sender_name']?.toString() ??
+                                            '__other__');
+                                final curKey = senderKey(msg);
+                                final samePrev = groupingOn &&
+                                    dateLabel == null &&
+                                    realIndex > 0 &&
+                                    senderKey(messages[realIndex - 1]) ==
+                                        curKey;
+                                final sameNext = groupingOn &&
+                                    realIndex < messages.length - 1 &&
+                                    ChatDateSeparator.labelForIndex(
+                                          messages,
+                                          realIndex + 1,
+                                        ) ==
+                                        null &&
+                                    senderKey(messages[realIndex + 1]) ==
+                                        curKey;
+
                                 final msgId =
                                     msg['conversation_id']?.toString() ?? '';
                                 final itemKey = msgId.isNotEmpty
@@ -1377,6 +1401,8 @@ class _GroupChatPageState extends State<GroupChatPage>
                                           isGroup: true,
                                           showSeenIndicator: false,
                                           selectionMode: _selectionMode,
+                                          samePrevSender: samePrev,
+                                          sameNextSender: sameNext,
                                           isSelected: msg['conversation_id'] !=
                                                   null &&
                                               _selectedIds.contains(
