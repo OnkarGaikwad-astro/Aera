@@ -1,9 +1,11 @@
 import 'dart:async';
 
 import 'package:aera/core/constants/app_constants.dart';
+import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class ScheduledMessageService {
   ScheduledMessageService._();
@@ -15,21 +17,27 @@ class ScheduledMessageService {
       ValueNotifier<List<Map<String, dynamic>>>([]);
   Timer? _timer;
   bool _isDispatching = false;
+  bool _serverAvailable = true;
+
+  SupabaseClient get _db => Supabase.instance.client;
 
   void loadFromCache() {
     if (!Hive.isBoxOpen(AppConstants.hiveBoxTheme)) return;
     final raw = Hive.box(AppConstants.hiveBoxTheme).get(_hiveKey);
     if (raw is List) {
-      items.value = raw
+      final list = raw
           .whereType<Map>()
           .map((e) => Map<String, dynamic>.from(e))
           .toList()
-        ..sort((a, b) =>
-            ((a['scheduled_at_ms'] as num?)?.toInt() ?? 0).compareTo(
-              (b['scheduled_at_ms'] as num?)?.toInt() ?? 0,
-            ));
+        ..sort(_byTime);
+      items.value = list;
     }
   }
+
+  int _byTime(Map<String, dynamic> a, Map<String, dynamic> b) =>
+      ((a['scheduled_at_ms'] as num?)?.toInt() ?? 0).compareTo(
+        (b['scheduled_at_ms'] as num?)?.toInt() ?? 0,
+      );
 
   void _save() {
     if (!Hive.isBoxOpen(AppConstants.hiveBoxTheme)) return;
@@ -39,8 +47,12 @@ class ScheduledMessageService {
   void startTimer() {
     loadFromCache();
     _timer?.cancel();
+    unawaited(syncFromServer());
     dispatchDue();
-    _timer = Timer.periodic(const Duration(seconds: 5), (_) => dispatchDue());
+    _timer = Timer.periodic(const Duration(seconds: 20), (_) {
+      unawaited(syncFromServer());
+      dispatchDue();
+    });
   }
 
   void stopTimer() {
@@ -52,6 +64,46 @@ class ScheduledMessageService {
     return items.value
         .where((e) => e['chat_id']?.toString() == chatId)
         .toList();
+  }
+
+  /// Pulls pending server-scheduled messages for the signed-in user.
+  Future<void> syncFromServer() async {
+    final me = AuthService.instance.currentEmail;
+    if (me == null || me.isEmpty) return;
+    try {
+      final rows = await _db
+          .from('scheduled_messages')
+          .select()
+          .eq('sender_id', me)
+          .eq('status', 'pending')
+          .order('scheduled_at', ascending: true);
+
+      _serverAvailable = true;
+      final serverItems = rows.map<Map<String, dynamic>>((row) {
+        final dt = DateTime.tryParse(row['scheduled_at']?.toString() ?? '');
+        return {
+          'id': row['id']?.toString() ?? '',
+          'chat_id': row['chat_id']?.toString() ?? '',
+          'sender_id': row['sender_id']?.toString() ?? '',
+          'receiver_id': row['receiver_id']?.toString() ?? '',
+          'group_name': row['group_name']?.toString() ?? '',
+          'is_group': row['is_group'] == true,
+          'msg': row['msg']?.toString() ?? '',
+          'scheduled_at_ms': dt?.millisecondsSinceEpoch ?? 0,
+          'synced': true,
+        };
+      }).toList();
+
+      // Keep any local-only unsynced entries until they succeed uploading.
+      final unsyncedLocal =
+          items.value.where((e) => e['synced'] != true).toList();
+      final merged = [...serverItems, ...unsyncedLocal]..sort(_byTime);
+      items.value = merged;
+      _save();
+    } catch (_) {
+      // Table not created yet or offline — stay seamlessly on local cache.
+      _serverAvailable = false;
+    }
   }
 
   Future<void> scheduleMessage({
@@ -66,8 +118,9 @@ class ScheduledMessageService {
     final text = msg.trim();
     if (text.isEmpty || chatId.isEmpty || senderEmail.isEmpty) return;
 
+    final localId = 'sched_${DateTime.now().microsecondsSinceEpoch}';
     final entry = <String, dynamic>{
-      'id': 'sched_${DateTime.now().microsecondsSinceEpoch}',
+      'id': localId,
       'chat_id': chatId,
       'sender_id': senderEmail,
       'receiver_id': receiverId,
@@ -75,49 +128,95 @@ class ScheduledMessageService {
       'is_group': isGroup,
       'msg': text,
       'scheduled_at_ms': scheduledAt.millisecondsSinceEpoch,
+      'synced': false,
     };
 
-    final next = List<Map<String, dynamic>>.from(items.value)..add(entry);
-    next.sort((a, b) =>
-        ((a['scheduled_at_ms'] as num?)?.toInt() ?? 0).compareTo(
-          (b['scheduled_at_ms'] as num?)?.toInt() ?? 0,
-        ));
-    items.value = next;
+    // Optimistically add to UI cache
+    items.value = (List<Map<String, dynamic>>.from(items.value)..add(entry))
+      ..sort(_byTime);
     _save();
+
+    // Persist directly to Supabase so pg_cron sends it even if device is offline
+    try {
+      final inserted = await _db
+          .from('scheduled_messages')
+          .insert({
+            'chat_id': chatId,
+            'sender_id': senderEmail,
+            'receiver_id': receiverId,
+            'group_name': groupName,
+            'is_group': isGroup,
+            'msg': text,
+            'scheduled_at': scheduledAt.toUtc().toIso8601String(),
+            'status': 'pending',
+          })
+          .select('id')
+          .single();
+
+      _serverAvailable = true;
+      final serverId = inserted['id']?.toString();
+      if (serverId != null && serverId.isNotEmpty) {
+        items.value = items.value.map((e) {
+          if (e['id']?.toString() == localId) {
+            return {...e, 'id': serverId, 'synced': true};
+          }
+          return e;
+        }).toList()
+          ..sort(_byTime);
+        _save();
+      }
+    } catch (_) {
+      _serverAvailable = false;
+    }
   }
 
   void cancelScheduled(String id) {
-    final next =
+    final match =
+        items.value.where((e) => e['id']?.toString() == id).toList();
+    items.value =
         items.value.where((e) => e['id']?.toString() != id).toList();
-    items.value = next;
     _save();
+
+    if (match.isNotEmpty && match.first['synced'] == true) {
+      unawaited(
+        _db
+            .from('scheduled_messages')
+            .delete()
+            .eq('id', id)
+            .catchError((_) {}),
+      );
+    }
   }
 
   Future<void> sendNow(String id) async {
-    final match = items.value
-        .where((e) => e['id']?.toString() == id)
-        .toList();
+    final match =
+        items.value.where((e) => e['id']?.toString() == id).toList();
     if (match.isEmpty) return;
     cancelScheduled(id);
     await _dispatchOne(match.first);
   }
 
+  /// Only client-dispatches local-only (unsynced) items as an offline fallback.
+  /// Server-synced items are delivered authoritatively by Supabase pg_cron.
   Future<void> dispatchDue() async {
     if (_isDispatching || items.value.isEmpty) return;
     _isDispatching = true;
     try {
       final nowMs = DateTime.now().millisecondsSinceEpoch;
-      final due = items.value
-          .where((e) => ((e['scheduled_at_ms'] as num?)?.toInt() ?? 0) <= nowMs)
-          .toList();
-      if (due.isEmpty) return;
+      final localDue = items.value.where((e) {
+        final isDue = ((e['scheduled_at_ms'] as num?)?.toInt() ?? 0) <= nowMs;
+        if (!isDue) return false;
+        return e['synced'] != true || !_serverAvailable;
+      }).toList();
+      if (localDue.isEmpty) return;
 
-      final dueIds = due.map((e) => e['id']?.toString()).toSet();
-      items.value =
-          items.value.where((e) => !dueIds.contains(e['id']?.toString())).toList();
+      final dueIds = localDue.map((e) => e['id']?.toString()).toSet();
+      items.value = items.value
+          .where((e) => !dueIds.contains(e['id']?.toString()))
+          .toList();
       _save();
 
-      for (final entry in due) {
+      for (final entry in localDue) {
         await _dispatchOne(entry);
       }
     } finally {

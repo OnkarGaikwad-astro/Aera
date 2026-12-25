@@ -1,11 +1,13 @@
 import 'dart:async';
 import 'dart:convert';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/constants/app_constants.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
+import 'package:aera/core/services/call_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/utils/message_parser.dart';
 import 'package:aera/widgets/common/wallpaper_background.dart';
@@ -95,6 +97,20 @@ class _DrawStroke {
   }
 }
 
+class _FloatingReaction {
+  final String id;
+  final String emoji;
+  final double startXFraction;
+  final AnimationController controller;
+
+  _FloatingReaction({
+    required this.id,
+    required this.emoji,
+    required this.startXFraction,
+    required this.controller,
+  });
+}
+
 class LiveTypePage extends StatefulWidget {
   final String chatId;
   final String title;
@@ -113,11 +129,15 @@ class LiveTypePage extends StatefulWidget {
   State<LiveTypePage> createState() => _LiveTypePageState();
 }
 
-class _LiveTypePageState extends State<LiveTypePage> {
+class _LiveTypePageState extends State<LiveTypePage>
+    with TickerProviderStateMixin {
   final TextEditingController _myController = TextEditingController();
   final FocusNode _myFocusNode = FocusNode();
   final GlobalKey _canvasKey = GlobalKey();
   final Map<String, _PeerLiveState> _peers = {};
+  final List<_FloatingReaction> _floatingReactions = [];
+
+  static const List<String> _orbitEmojis = ['❤️', '😂', '🔥', '👏', '😮'];
 
   final List<_DrawStroke> _strokes = [];
   final Map<String, _DrawStroke> _strokeById = {};
@@ -190,7 +210,70 @@ class _LiveTypePageState extends State<LiveTypePage> {
       p.dispose();
     }
     _peers.clear();
+    for (final r in _floatingReactions) {
+      r.controller.dispose();
+    }
+    _floatingReactions.clear();
     super.dispose();
+  }
+
+  void _spawnFloatingReaction(String emoji, {bool broadcast = false}) {
+    if (!mounted) return;
+    final ctrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 1900),
+    );
+    final rng = math.Random();
+    final reaction = _FloatingReaction(
+      id: 'rx_${DateTime.now().microsecondsSinceEpoch}_${rng.nextInt(999)}',
+      emoji: emoji,
+      startXFraction: 0.18 + rng.nextDouble() * 0.64,
+      controller: ctrl,
+    );
+    setState(() => _floatingReactions.add(reaction));
+    ctrl.addStatusListener((status) {
+      if (status == AnimationStatus.completed) {
+        if (mounted) {
+          setState(() => _floatingReactions.remove(reaction));
+        }
+        ctrl.dispose();
+      }
+    });
+    ctrl.forward();
+    if (broadcast) {
+      HapticFeedback.selectionClick();
+      _channel?.sendBroadcastMessage(
+        event: 'live_reaction',
+        payload: {'from': _myEmail, 'emoji': emoji},
+      );
+    }
+  }
+
+  Future<void> _toggleOrbitVoiceCall() async {
+    final active = CallService.instance.session.value;
+    if (active.isActive && active.chatId == widget.chatId) {
+      await CallService.instance.endCall();
+      return;
+    }
+    if (widget.isGroup) {
+      final grp = AppState.instance.findContactByChatId(widget.chatId);
+      final rawMembers = grp?['members'] as List? ?? const [];
+      await CallService.instance.startGroupCall(
+        chatId: widget.chatId,
+        groupName: widget.title,
+        groupAvatarUrl: widget.avatarUrl,
+        memberEmails: rawMembers.map((e) => e.toString()).toList(),
+      );
+    } else {
+      final peer = _resolvePeerEmail();
+      if (peer.isEmpty) return;
+      await CallService.instance.startDirectCall(
+        chatId: widget.chatId,
+        peerEmail: peer,
+        peerName: widget.title,
+        peerAvatarUrl: widget.avatarUrl,
+      );
+    }
   }
 
   void _connectChannel() {
@@ -344,6 +427,15 @@ class _LiveTypePageState extends State<LiveTypePage> {
             _strokes.clear();
             _strokeById.clear();
             if (mounted) setState(() {});
+          },
+        )
+        .onBroadcast(
+          event: 'live_reaction',
+          callback: (payload) {
+            final from = payload['from']?.toString() ?? '';
+            final emoji = payload['emoji']?.toString() ?? '';
+            if (from == _myEmail || emoji.isEmpty) return;
+            _spawnFloatingReaction(emoji, broadcast: false);
           },
         )
         .onBroadcast(
@@ -756,6 +848,22 @@ class _LiveTypePageState extends State<LiveTypePage> {
           ],
         ),
         actions: [
+          ValueListenableBuilder<CallSessionState>(
+            valueListenable: CallService.instance.session,
+            builder: (_, callState, _) {
+              final inThisCall =
+                  callState.isActive && callState.chatId == widget.chatId;
+              return IconButton(
+                tooltip: inThisCall ? 'End Voice Call' : 'Start Voice Call',
+                onPressed: _toggleOrbitVoiceCall,
+                icon: Icon(
+                  inThisCall ? Icons.call_end_rounded : Icons.phone_outlined,
+                  size: 20,
+                  color: inThisCall ? const Color(0xFFD14343) : null,
+                ),
+              );
+            },
+          ),
           IconButton(
             tooltip: 'Background',
             onPressed: () {
@@ -777,11 +885,13 @@ class _LiveTypePageState extends State<LiveTypePage> {
           value: AppState.instance.getEffectiveLiveBackground(widget.chatId),
           scrimOpacity: 0.45,
           child: SafeArea(
-            child: Center(
+            child: Stack(
+              children: [
+                Center(
               child: ConstrainedBox(
                 constraints: const BoxConstraints(maxWidth: 760),
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 14),
+                  padding: const EdgeInsets.fromLTRB(14, 12, 14, 10),
                   child: Column(
                 children: [
                   // Clean mode toggle: Type | Draw
@@ -827,10 +937,87 @@ class _LiveTypePageState extends State<LiveTypePage> {
                         ? _buildDrawView(c)
                         : _buildTypeView(c, peerList),
                   ),
+                  const SizedBox(height: 8),
+                  // Compact floating reaction bar for Orbit Room
+                  Container(
+                    padding:
+                        const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+                    decoration: BoxDecoration(
+                      color: c.surface.withValues(alpha: 0.90),
+                      borderRadius: BorderRadius.circular(24),
+                      border: Border.all(color: c.border, width: 1),
+                    ),
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: _orbitEmojis
+                          .map(
+                            (e) => InkWell(
+                              borderRadius: BorderRadius.circular(16),
+                              onTap: () =>
+                                  _spawnFloatingReaction(e, broadcast: true),
+                              child: Padding(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 4,
+                                ),
+                                child: Text(e,
+                                    style: const TextStyle(fontSize: 19)),
+                              ),
+                            ),
+                          )
+                          .toList(),
+                    ),
+                  ),
                 ],
               ),
             ),
             ),
+            ),
+                // Animated floating emoji reactions soaring over the Orbit Room
+                if (_floatingReactions.isNotEmpty)
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: LayoutBuilder(
+                        builder: (_, constraints) {
+                          final w = constraints.maxWidth;
+                          final h = constraints.maxHeight;
+                          return Stack(
+                            children: _floatingReactions.map((r) {
+                              return AnimatedBuilder(
+                                animation: r.controller,
+                                builder: (_, _) {
+                                  final t = r.controller.value;
+                                  final sway =
+                                      math.sin(t * math.pi * 3) * 18.0;
+                                  final x = (r.startXFraction * w) + sway;
+                                  final y = h - 70 - (t * (h * 0.72));
+                                  final opacity = t > 0.7
+                                      ? ((1 - t) / 0.3).clamp(0.0, 1.0)
+                                      : 1.0;
+                                  final scale = 0.8 + (t < 0.15 ? t * 2.5 : 0.38);
+                                  return Positioned(
+                                    left: x - 18,
+                                    top: y,
+                                    child: Opacity(
+                                      opacity: opacity,
+                                      child: Transform.scale(
+                                        scale: scale,
+                                        child: Text(
+                                          r.emoji,
+                                          style: const TextStyle(fontSize: 30),
+                                        ),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              );
+                            }).toList(),
+                          );
+                        },
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
         ),

@@ -160,15 +160,18 @@ class MessageParser {
   static String formatLastMessagePreview(String raw, {String? type}) {
     if (raw.isEmpty) return 'Send first message';
     final trimmed = raw.trim();
+    if (trimmed.startsWith('enc:v1:')) {
+      return 'Encrypted message';
+    }
     if (trimmed.startsWith('{"_v":1,')) {
       try {
         final decoded = jsonDecode(trimmed);
         if (decoded is Map && decoded['body'] != null) {
           final body = decoded['body'].toString().trim();
-          return body.isNotEmpty ? '⏱ $body' : '⏱ Disappearing message';
+          return body.isNotEmpty ? body : 'Disappearing message';
         }
       } catch (_) {}
-      return '⏱ Disappearing message';
+      return 'Disappearing message';
     }
     if (isReplyMessage(raw, type: type)) {
       final reply = parseReplyMessage(raw);

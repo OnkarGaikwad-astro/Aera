@@ -7,11 +7,13 @@ import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/call_service.dart';
 import 'package:aera/core/services/media_service.dart';
 import 'package:aera/core/services/notification_service.dart';
+import 'package:aera/core/services/reaction_service.dart';
 import 'package:aera/core/services/scheduled_message_service.dart';
 import 'package:aera/core/services/sound_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
 import 'package:aera/core/services/vanish_service.dart';
+import 'package:aera/core/services/vault_service.dart';
 import 'package:aera/core/utils/message_parser.dart';
 import 'package:aera/screens/chat/live_type_page.dart';
 import 'package:aera/screens/contacts/contact_info_page.dart';
@@ -21,8 +23,9 @@ import 'package:aera/widgets/chat/message_bubble.dart';
 import 'package:aera/widgets/chat/schedule_message_sheet.dart';
 import 'package:aera/widgets/chat/semantic_search_sheet.dart';
 import 'package:aera/widgets/chat/typing_indicator.dart';
+import 'package:aera/widgets/chat/vault_mode_sheet.dart';
+import 'package:aera/widgets/common/network_status_strip.dart';
 import 'package:aera/widgets/common/wallpaper_background.dart';
-import 'package:aera/widgets/common/wallpaper_picker_sheet.dart';
 import 'package:aera/widgets/message_tile.dart';
 import 'package:aera/widgets/online_buddy_badge.dart';
 import 'package:aera/widgets/user_avatar.dart';
@@ -79,6 +82,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
   int? _replyIndex;
   int? _highlightedIndex;
   Timer? _highlightTimer;
+  final Map<String, GlobalKey> _messageKeys = {};
   String _draftText = '';
   DateTime? _lastTypingSentAt;
 
@@ -94,6 +98,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     _myName = AuthService.instance.currentDisplayName;
     _chatId = MessageParser.buildChatId(_myEmail, widget.contactId);
     NotificationService.instance.setActiveChat(_chatId);
+    ReactionService.instance.subscribeChat(_chatId);
 
     _initPresenceAndRealtime();
     _syncNewMessages();
@@ -393,16 +398,18 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
         imageUrls: quotedImg != null ? [quotedImg.imageUrl] : const [],
       );
     } else if (text.isNotEmpty) {
+      final isVault = VaultService.instance.isEnabled(_chatId);
       final vanishTtl = AppState.instance.getVanishSeconds(_chatId);
-      final encodedText =
-          vanishTtl > 0 ? VanishService.wrap(text, vanishTtl) : text;
+      final encodedText = isVault
+          ? VaultService.instance.encrypt(_chatId, text)
+          : (vanishTtl > 0 ? VanishService.wrap(text, vanishTtl) : text);
       await SyncQueueService.instance.enqueueDirectMessage(
         chatId: _chatId,
         senderEmail: _myEmail,
         receiverId: widget.contactId,
         msg: encodedText,
         type: 'message',
-        aiPrompt: text.contains('@Aurex') ? text : null,
+        aiPrompt: !isVault && text.contains('@Aurex') ? text : null,
         useContextSearch: _isVecEnabled,
       );
     }
@@ -511,21 +518,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     );
     if (!confirmed) return;
     await SyncQueueService.instance.enqueueClearChat(chatId: _chatId);
-  }
-
-  Future<void> _removeContact() async {
-    final confirmed = await _confirmAction(
-      title: 'Remove Contact',
-      message: 'Remove this contact and clear all chat messages?',
-      confirmLabel: 'Remove',
-    );
-    if (!confirmed) return;
-    await SyncQueueService.instance.enqueueRemoveContact(
-      myEmail: _myEmail,
-      contactId: widget.contactId,
-      chatId: _chatId,
-    );
-    if (mounted) Navigator.pop(context);
   }
 
   Future<bool> _confirmAction({
@@ -748,6 +740,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     if (NotificationService.instance.activeChatId == _chatId) {
       NotificationService.instance.setActiveChat(null);
     }
+    ReactionService.instance.unsubscribeChat(_chatId);
     WidgetsBinding.instance.removeObserver(this);
     _typingTimer?.cancel();
     _remoteTypingTimeout?.cancel();
@@ -812,7 +805,58 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
     }
     _highlightTimer?.cancel();
     setState(() => _highlightedIndex = targetIdx);
-    _highlightTimer = Timer(const Duration(milliseconds: 950), () {
+    _highlightTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted) setState(() => _highlightedIndex = null);
+    });
+  }
+
+  void _jumpToMessageById(String id) {
+    final messages = AppState.instance.getChatMessages(_chatId);
+    final targetIdx = messages.indexWhere(
+      (m) => m['conversation_id']?.toString() == id,
+    );
+    if (targetIdx == -1) return;
+
+    HapticFeedback.selectionClick();
+    final key = _messageKeys[id];
+    if (key?.currentContext != null) {
+      Scrollable.ensureVisible(
+        key!.currentContext!,
+        alignment: 0.45,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      );
+    } else if (_scrollController.hasClients) {
+      final reverseIndex = (messages.length - 1) - targetIdx;
+      final estimatedOffset = (reverseIndex * 74.0).clamp(
+        0.0,
+        _scrollController.position.maxScrollExtent,
+      );
+      _scrollController
+          .animateTo(
+            estimatedOffset,
+            duration: const Duration(milliseconds: 320),
+            curve: Curves.easeOutCubic,
+          )
+          .whenComplete(() {
+        if (!mounted) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final ctx = _messageKeys[id]?.currentContext;
+          if (ctx != null && mounted) {
+            Scrollable.ensureVisible(
+              ctx,
+              alignment: 0.45,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+            );
+          }
+        });
+      });
+    }
+
+    _highlightTimer?.cancel();
+    setState(() => _highlightedIndex = targetIdx);
+    _highlightTimer = Timer(const Duration(milliseconds: 1200), () {
       if (mounted) setState(() => _highlightedIndex = null);
     });
   }
@@ -961,14 +1005,45 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            name,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.josefinSans(
-                              fontWeight: FontWeight.w400,
-                              fontSize: 19,
-                              color: Colors.white,
-                            ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  name,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.josefinSans(
+                                    fontWeight: FontWeight.w400,
+                                    fontSize: 19,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                              ValueListenableBuilder<Map<String, String>>(
+                                valueListenable: VaultService.instance.chatKeys,
+                                builder: (_, _, _) {
+                                  if (!VaultService.instance
+                                      .isEnabled(_chatId)) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return GestureDetector(
+                                    onTap: () => showVaultModeSheet(
+                                      context,
+                                      chatId: _chatId,
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(left: 5),
+                                      child: Icon(
+                                        Icons.shield_outlined,
+                                        size: 14,
+                                        color:
+                                            Colors.white.withValues(alpha: 0.78),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
                           ),
                           if (_otherUserTyping ||
                               _aurexTyping ||
@@ -1009,51 +1084,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
             },
           ),
           actions: [
-            IconButton(
-              tooltip: 'Semantic Search',
-              onPressed: () {
-                showSemanticSearchSheet(
-                  context,
-                  chatId: _chatId,
-                  onSelectMessageId: (id) {
-                    final msgs = AppState.instance.getChatMessages(_chatId);
-                    final idx = msgs.indexWhere(
-                      (m) => m['conversation_id']?.toString() == id,
-                    );
-                    if (idx != -1 && _scrollController.hasClients) {
-                      _scrollController.animateTo(
-                        (idx * 72.0).clamp(
-                          0.0,
-                          _scrollController.position.maxScrollExtent,
-                        ),
-                        duration: const Duration(milliseconds: 350),
-                        curve: Curves.easeOutCubic,
-                      );
-                    }
-                  },
-                );
-              },
-              icon: const SizedBox(
-                width: 24,
-                height: 24,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  alignment: Alignment.center,
-                  children: [
-                    Icon(Icons.search_rounded, size: 22),
-                    Positioned(
-                      top: -1,
-                      right: -2,
-                      child: Icon(
-                        Icons.auto_awesome,
-                        size: 10,
-                        color: kAccentVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
             IconButton(
               tooltip: 'Live Type & Draw',
               onPressed: () {
@@ -1119,90 +1149,37 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                 duration: Duration(milliseconds: 140),
               ),
               onSelected: (value) async {
-                if (value == 'profile') {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) =>
-                          ContactInfoPage(contactId: widget.contactId),
-                    ),
-                  );
-                } else if (value == 'live_type') {
-                  final contact =
-                      AppState.instance.findContactById(widget.contactId);
-                  final peerName =
-                      contact?['name']?.toString() ?? widget.contactId;
-                  final peerPic = contact?['profile_pic']?.toString() ??
-                      AppConstants.defaultAvatarUrl;
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => LiveTypePage(
-                        chatId: _chatId,
-                        title: peerName,
-                        avatarUrl: peerPic,
-                        isGroup: false,
-                      ),
-                    ),
-                  );
-                } else if (value == 'vanish') {
-                  _openVanishModeSheet();
-                } else if (value == 'wallpaper') {
-                  showWallpaperPickerSheet(
-                    context,
-                    title: 'Chat Wallpaper',
-                    currentValue:
-                        AppState.instance.getEffectiveChatBackground(_chatId),
-                    onSelected: (val) =>
-                        AppState.instance.setChatBackground(_chatId, val),
-                  );
-                } else if (value == 'search') {
+                if (value == 'search') {
                   showSemanticSearchSheet(
                     context,
                     chatId: _chatId,
-                    onSelectMessageId: (id) {
-                      final msgs = AppState.instance.getChatMessages(_chatId);
-                      final idx = msgs.indexWhere(
-                        (m) => m['conversation_id']?.toString() == id,
-                      );
-                      if (idx != -1 && _scrollController.hasClients) {
-                        _scrollController.animateTo(
-                          (idx * 72.0).clamp(
-                            0.0,
-                            _scrollController.position.maxScrollExtent,
-                          ),
-                          duration: const Duration(milliseconds: 350),
-                          curve: Curves.easeOutCubic,
-                        );
-                      }
-                    },
+                    onSelectMessageId: _jumpToMessageById,
                   );
+                } else if (value == 'vault') {
+                  showVaultModeSheet(context, chatId: _chatId);
+                } else if (value == 'vanish') {
+                  _openVanishModeSheet();
                 } else if (value == 'select') {
                   _enterSelectionMode();
                 } else if (value == 'vec') {
                   setState(() => _isVecEnabled = !_isVecEnabled);
-                } else if (value == 'sync') {
-                  await _syncNewMessages();
-                  await SyncQueueService.instance.flushQueue();
                 } else if (value == 'clear') {
                   await _clearChat();
-                } else if (value == 'remove') {
-                  await _removeContact();
                 }
               },
               itemBuilder: (_) => [
                 PopupMenuItem(
-                  value: 'profile',
+                  value: 'search',
                   child: Row(
                     children: [
                       Icon(
-                        Icons.person_outline_rounded,
+                        Icons.auto_awesome_rounded,
                         size: 18,
                         color: c.textPrimary,
                       ),
                       const SizedBox(width: 10),
                       Text(
-                        'View Profile',
+                        'Semantic Search',
                         style: GoogleFonts.josefinSans(
                           color: c.textPrimary,
                           fontWeight: FontWeight.w500,
@@ -1212,17 +1189,23 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                   ),
                 ),
                 PopupMenuItem(
-                  value: 'live_type',
+                  value: 'vault',
                   child: Row(
                     children: [
                       Icon(
-                        Icons.draw_outlined,
+                        VaultService.instance.isEnabled(_chatId)
+                            ? Icons.lock_rounded
+                            : Icons.lock_open_rounded,
                         size: 18,
-                        color: c.textPrimary,
+                        color: VaultService.instance.isEnabled(_chatId)
+                            ? kAccent
+                            : c.textPrimary,
                       ),
                       const SizedBox(width: 10),
                       Text(
-                        'Live Type & Draw',
+                        VaultService.instance.isEnabled(_chatId)
+                            ? 'Vault Mode (On)'
+                            : 'Vault Mode (E2EE)',
                         style: GoogleFonts.josefinSans(
                           color: c.textPrimary,
                           fontWeight: FontWeight.w500,
@@ -1247,66 +1230,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                         AppState.instance.getVanishSeconds(_chatId) > 0
                             ? 'Vanish (${VanishService.formatTtl(AppState.instance.getVanishSeconds(_chatId))})'
                             : 'Vanish Mode',
-                        style: GoogleFonts.josefinSans(
-                          color: c.textPrimary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'wallpaper',
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.wallpaper_rounded,
-                        size: 18,
-                        color: c.textPrimary,
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        'Chat Wallpaper',
-                        style: GoogleFonts.josefinSans(
-                          color: c.textPrimary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'search',
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.auto_awesome_rounded,
-                        size: 18,
-                        color: c.textPrimary,
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        'Semantic Search',
-                        style: GoogleFonts.josefinSans(
-                          color: c.textPrimary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'sync',
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.sync_rounded,
-                        size: 18,
-                        color: c.textPrimary,
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        'Sync Messages',
                         style: GoogleFonts.josefinSans(
                           color: c.textPrimary,
                           fontWeight: FontWeight.w500,
@@ -1393,25 +1316,6 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                     ],
                   ),
                 ),
-                PopupMenuItem(
-                  value: 'remove',
-                  child: Row(
-                    children: [
-                      const Icon(
-                        Icons.person_remove_outlined,
-                        size: 18,
-                        color: Color(0xFFD96B6B),
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        'Remove Contact',
-                        style: GoogleFonts.josefinSans(
-                          color: const Color(0xFFD96B6B),
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ],
             ),
           ],
@@ -1430,6 +1334,7 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
               children: [
                 Column(
                   children: [
+                    const NetworkStatusStrip(),
                     ValueListenableBuilder<Map<String, int>>(
                       valueListenable: AppState.instance.vanishTimers,
                       builder: (_, _, _) {
@@ -1594,7 +1499,17 @@ class _ChatPageState extends State<ChatPage> with WidgetsBindingObserver {
                                   realIndex,
                                 );
 
+                                final msgId =
+                                    msg['conversation_id']?.toString() ?? '';
+                                final itemKey = msgId.isNotEmpty
+                                    ? _messageKeys.putIfAbsent(
+                                        msgId,
+                                        () => GlobalKey(),
+                                      )
+                                    : null;
+
                                 return Column(
+                                  key: itemKey,
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     if (dateLabel != null)

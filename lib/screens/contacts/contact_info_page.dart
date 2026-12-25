@@ -6,6 +6,7 @@ import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
 import 'package:aera/core/utils/message_parser.dart';
 import 'package:aera/widgets/cached_chat_image.dart';
+import 'package:aera/widgets/common/wallpaper_picker_sheet.dart';
 import 'package:aera/widgets/user_avatar.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -399,6 +400,40 @@ class _ContactInfoPageState extends State<ContactInfoPage> {
             clipBehavior: Clip.antiAlias,
             child: Column(
               children: [
+                ListTile(
+                  onTap: () => showWallpaperPickerSheet(
+                    context,
+                    title: 'Chat Wallpaper',
+                    currentValue:
+                        AppState.instance.getEffectiveChatBackground(chatId),
+                    onSelected: (val) =>
+                        AppState.instance.setChatBackground(chatId, val),
+                  ),
+                  leading: Icon(
+                    Icons.wallpaper_rounded,
+                    color: c.textPrimary,
+                    size: 20,
+                  ),
+                  title: Text(
+                    'Chat Wallpaper',
+                    style: GoogleFonts.josefinSans(
+                      color: c.textPrimary,
+                      fontWeight: FontWeight.w500,
+                      fontSize: 14.5,
+                    ),
+                  ),
+                  trailing: Icon(
+                    Icons.chevron_right_rounded,
+                    color: c.textSecondary,
+                    size: 20,
+                  ),
+                ),
+                Divider(
+                  height: 1,
+                  thickness: 0.7,
+                  indent: 52,
+                  color: c.divider,
+                ),
                 ListTile(
                   onTap: () => _clearChat(chatId),
                   leading: Icon(

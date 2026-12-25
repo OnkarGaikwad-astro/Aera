@@ -18,6 +18,7 @@ import 'package:aera/screens/home/widgets/contact_tile.dart';
 import 'package:aera/screens/home/widgets/home_drawer.dart';
 import 'package:aera/screens/settings/about_developer_page.dart';
 import 'package:aera/screens/settings/settings_page.dart';
+import 'package:aera/widgets/common/network_status_strip.dart';
 import 'package:aera/widgets/common/wallpaper_background.dart';
 import 'package:aera/widgets/local_image_preview.dart';
 import 'package:aera/widgets/snapchat_refresh.dart';
@@ -491,6 +492,112 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
           },
         );
       },
+    );
+  }
+
+  Widget _buildOnlineNowStrip(
+    BuildContext context,
+    List<Map<String, dynamic>> onlineFriends, {
+    required bool isWideWeb,
+  }) {
+    final c = AppThemeColors.of(context);
+    return Container(
+      height: 82,
+      width: double.infinity,
+      padding: const EdgeInsets.only(top: 10, bottom: 4),
+      child: ListView.separated(
+        scrollDirection: Axis.horizontal,
+        physics: const BouncingScrollPhysics(),
+        padding: const EdgeInsets.symmetric(horizontal: 14),
+        itemCount: onlineFriends.length,
+        separatorBuilder: (_, _) => const SizedBox(width: 14),
+        itemBuilder: (_, idx) {
+          final friend = onlineFriends[idx];
+          final peerId =
+              (friend['id'] ?? friend['user_id'])?.toString() ?? '';
+          final fullName = friend['name']?.toString().trim() ?? peerId;
+          final firstName = fullName.split(RegExp(r'\s+')).first;
+          final pic = friend['profile_pic']?.toString() ?? '';
+
+          return GestureDetector(
+            onTap: () {
+              HapticFeedback.selectionClick();
+              if (peerId.isEmpty) return;
+              if (isWideWeb) {
+                setState(() {
+                  _selectedWebChatbot = false;
+                  _selectedWebContact = friend;
+                });
+                return;
+              }
+              Navigator.push(
+                context,
+                MaterialPageRoute(
+                  builder: (_) => ChatPage(contactId: peerId),
+                ),
+              );
+            },
+            child: SizedBox(
+              width: 54,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Stack(
+                    clipBehavior: Clip.none,
+                    children: [
+                      Container(
+                        padding: const EdgeInsets.all(2),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(15),
+                          border: Border.all(
+                            color: const Color(0xFF4ADE80)
+                                .withValues(alpha: 0.72),
+                            width: 1.5,
+                          ),
+                        ),
+                        child: UserAvatar(
+                          imageUrl: pic,
+                          size: 42,
+                          borderRadius: 12,
+                        ),
+                      ),
+                      Positioned(
+                        right: -1,
+                        bottom: -1,
+                        child: Container(
+                          width: 11,
+                          height: 11,
+                          decoration: BoxDecoration(
+                            color: const Color(0xFF22C55E),
+                            shape: BoxShape.circle,
+                            border: Border.all(
+                              color: c.isDark
+                                  ? const Color(0xFF0B1324)
+                                  : Colors.white,
+                              width: 1.8,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 5),
+                  Text(
+                    firstName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: GoogleFonts.spaceGrotesk(
+                      fontSize: 10.5,
+                      fontWeight: FontWeight.w500,
+                      color: Colors.white.withValues(alpha: 0.9),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 
@@ -1075,6 +1182,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
           scrimOpacity: 0.45,
           child: Column(
         children: [
+          const NetworkStatusStrip(),
           ValueListenableBuilder<CallSessionState>(
             valueListenable: CallService.instance.session,
             builder: (_, callState, _) {
@@ -1220,11 +1328,46 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                                 ),
                                 const SizedBox(height: 6),
                                 Text(
-                                  'Tap + below to add a contact or create a group',
+                                  'Start a private chat or create a group',
                                   style: GoogleFonts.josefinSans(
                                     fontSize: 13,
                                     color: AppThemeColors.of(context)
                                         .textSecondary,
+                                  ),
+                                ),
+                                const SizedBox(height: 18),
+                                ElevatedButton.icon(
+                                  onPressed: () {
+                                    HapticFeedback.selectionClick();
+                                    Navigator.push(
+                                      context,
+                                      MaterialPageRoute(
+                                        builder: (_) => const AddContactPage(),
+                                      ),
+                                    );
+                                  },
+                                  style: ElevatedButton.styleFrom(
+                                    backgroundColor: kPrimaryVariant,
+                                    foregroundColor: Colors.white,
+                                    elevation: 0,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 18,
+                                      vertical: 11,
+                                    ),
+                                    shape: RoundedRectangleBorder(
+                                      borderRadius: BorderRadius.circular(14),
+                                    ),
+                                  ),
+                                  icon: const Icon(
+                                    Icons.person_add_alt_1_rounded,
+                                    size: 18,
+                                  ),
+                                  label: Text(
+                                    'Add a contact',
+                                    style: GoogleFonts.josefinSans(
+                                      fontSize: 14,
+                                      fontWeight: FontWeight.w600,
+                                    ),
                                   ),
                                 ),
                               ],
@@ -1277,8 +1420,34 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                                 return aPinned ? -1 : 1;
                               });
 
+                              final onlineFriends = list
+                                  .whereType<Map>()
+                                  .map((e) => Map<String, dynamic>.from(e))
+                                  .where((ct) {
+                                if (ct['group'] == true) return false;
+                                final cid = (ct['id'] ?? ct['user_id'])
+                                        ?.toString() ??
+                                    '';
+                                return cid.isNotEmpty &&
+                                    onlineMap[cid] == true;
+                              }).toList();
+
                               return Column(
                                 children: [
+                                  ValueListenableBuilder<bool>(
+                                    valueListenable:
+                                        AppState.instance.showOnlineStrip,
+                                    builder: (_, showStrip, _) =>
+                                        (showStrip &&
+                                                !_showSearch &&
+                                                onlineFriends.isNotEmpty)
+                                            ? _buildOnlineNowStrip(
+                                                context,
+                                                onlineFriends,
+                                                isWideWeb: isWideWeb,
+                                              )
+                                            : const SizedBox.shrink(),
+                                  ),
                                   AnimatedSize(
                                     duration: const Duration(milliseconds: 220),
                                     curve: Curves.easeOutCubic,

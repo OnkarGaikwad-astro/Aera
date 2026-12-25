@@ -7,10 +7,12 @@ import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/call_service.dart';
 import 'package:aera/core/services/media_service.dart';
 import 'package:aera/core/services/notification_service.dart';
+import 'package:aera/core/services/reaction_service.dart';
 import 'package:aera/core/services/scheduled_message_service.dart';
 import 'package:aera/core/services/sound_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
+import 'package:aera/core/services/vault_service.dart';
 import 'package:aera/core/utils/message_parser.dart';
 import 'package:aera/screens/chat/live_type_page.dart';
 import 'package:aera/screens/contacts/group_info_page.dart';
@@ -20,8 +22,9 @@ import 'package:aera/widgets/chat/message_bubble.dart';
 import 'package:aera/widgets/chat/schedule_message_sheet.dart';
 import 'package:aera/widgets/chat/semantic_search_sheet.dart';
 import 'package:aera/widgets/chat/typing_indicator.dart';
+import 'package:aera/widgets/chat/vault_mode_sheet.dart';
+import 'package:aera/widgets/common/network_status_strip.dart';
 import 'package:aera/widgets/common/wallpaper_background.dart';
-import 'package:aera/widgets/common/wallpaper_picker_sheet.dart';
 import 'package:aera/widgets/message_tile.dart';
 import 'package:aera/widgets/user_avatar.dart';
 import 'package:firebase_messaging/firebase_messaging.dart';
@@ -74,6 +77,7 @@ class _GroupChatPageState extends State<GroupChatPage>
   int? _replyIndex;
   int? _highlightedIndex;
   Timer? _highlightTimer;
+  final Map<String, GlobalKey> _messageKeys = {};
   String _draftText = '';
   DateTime? _lastTypingSentAt;
 
@@ -88,6 +92,7 @@ class _GroupChatPageState extends State<GroupChatPage>
     _myEmail = AuthService.instance.currentEmail ?? '';
     _myName = AuthService.instance.currentDisplayName;
     NotificationService.instance.setActiveChat(widget.chatId);
+    ReactionService.instance.subscribeChat(widget.chatId);
 
     _resolveGroupName();
     _loadMemberCount();
@@ -406,11 +411,15 @@ class _GroupChatPageState extends State<GroupChatPage>
         imageUrls: quotedImg != null ? [quotedImg.imageUrl] : const [],
       );
     } else if (text.isNotEmpty) {
+      final isVault = VaultService.instance.isEnabled(widget.chatId);
+      final encodedText = isVault
+          ? VaultService.instance.encrypt(widget.chatId, text)
+          : text;
       await SyncQueueService.instance.enqueueGroupMessage(
         chatId: widget.chatId,
         senderEmail: _myEmail,
         groupName: _groupName,
-        msg: text,
+        msg: encodedText,
         type: 'message',
         aiPrompt: text.contains('@Aurex') ? text : null,
       );
@@ -661,6 +670,7 @@ class _GroupChatPageState extends State<GroupChatPage>
     if (NotificationService.instance.activeChatId == widget.chatId) {
       NotificationService.instance.setActiveChat(null);
     }
+    ReactionService.instance.unsubscribeChat(widget.chatId);
     WidgetsBinding.instance.removeObserver(this);
     _typingTimer?.cancel();
     for (final timer in _typingExpiryTimers.values) {
@@ -726,7 +736,58 @@ class _GroupChatPageState extends State<GroupChatPage>
     }
     _highlightTimer?.cancel();
     setState(() => _highlightedIndex = targetIdx);
-    _highlightTimer = Timer(const Duration(milliseconds: 950), () {
+    _highlightTimer = Timer(const Duration(milliseconds: 1200), () {
+      if (mounted) setState(() => _highlightedIndex = null);
+    });
+  }
+
+  void _jumpToMessageById(String id) {
+    final messages = AppState.instance.getChatMessages(widget.chatId);
+    final targetIdx = messages.indexWhere(
+      (m) => m['conversation_id']?.toString() == id,
+    );
+    if (targetIdx == -1) return;
+
+    HapticFeedback.selectionClick();
+    final key = _messageKeys[id];
+    if (key?.currentContext != null) {
+      Scrollable.ensureVisible(
+        key!.currentContext!,
+        alignment: 0.45,
+        duration: const Duration(milliseconds: 300),
+        curve: Curves.easeOutCubic,
+      );
+    } else if (_scrollController.hasClients) {
+      final reverseIndex = (messages.length - 1) - targetIdx;
+      final estimatedOffset = (reverseIndex * 74.0).clamp(
+        0.0,
+        _scrollController.position.maxScrollExtent,
+      );
+      _scrollController
+          .animateTo(
+            estimatedOffset,
+            duration: const Duration(milliseconds: 320),
+            curve: Curves.easeOutCubic,
+          )
+          .whenComplete(() {
+        if (!mounted) return;
+        WidgetsBinding.instance.addPostFrameCallback((_) {
+          final ctx = _messageKeys[id]?.currentContext;
+          if (ctx != null && mounted) {
+            Scrollable.ensureVisible(
+              ctx,
+              alignment: 0.45,
+              duration: const Duration(milliseconds: 220),
+              curve: Curves.easeOutCubic,
+            );
+          }
+        });
+      });
+    }
+
+    _highlightTimer?.cancel();
+    setState(() => _highlightedIndex = targetIdx);
+    _highlightTimer = Timer(const Duration(milliseconds: 1200), () {
       if (mounted) setState(() => _highlightedIndex = null);
     });
   }
@@ -858,14 +919,45 @@ class _GroupChatPageState extends State<GroupChatPage>
                         mainAxisAlignment: MainAxisAlignment.center,
                         crossAxisAlignment: CrossAxisAlignment.start,
                         children: [
-                          Text(
-                            name,
-                            overflow: TextOverflow.ellipsis,
-                            style: GoogleFonts.josefinSans(
-                              fontWeight: FontWeight.w500,
-                              fontSize: 18.5,
-                              color: Colors.white,
-                            ),
+                          Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Flexible(
+                                child: Text(
+                                  name,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.josefinSans(
+                                    fontWeight: FontWeight.w500,
+                                    fontSize: 18.5,
+                                    color: Colors.white,
+                                  ),
+                                ),
+                              ),
+                              ValueListenableBuilder<Map<String, String>>(
+                                valueListenable: VaultService.instance.chatKeys,
+                                builder: (_, _, _) {
+                                  if (!VaultService.instance
+                                      .isEnabled(widget.chatId)) {
+                                    return const SizedBox.shrink();
+                                  }
+                                  return GestureDetector(
+                                    onTap: () => showVaultModeSheet(
+                                      context,
+                                      chatId: widget.chatId,
+                                    ),
+                                    child: Padding(
+                                      padding: const EdgeInsets.only(left: 5),
+                                      child: Icon(
+                                        Icons.shield_outlined,
+                                        size: 14,
+                                        color:
+                                            Colors.white.withValues(alpha: 0.78),
+                                      ),
+                                    ),
+                                  );
+                                },
+                              ),
+                            ],
                           ),
                           AnimatedSwitcher(
                             duration: const Duration(milliseconds: 180),
@@ -896,52 +988,6 @@ class _GroupChatPageState extends State<GroupChatPage>
             },
           ),
           actions: [
-            IconButton(
-              tooltip: 'Semantic Search',
-              onPressed: () {
-                showSemanticSearchSheet(
-                  context,
-                  chatId: widget.chatId,
-                  onSelectMessageId: (id) {
-                    final msgs =
-                        AppState.instance.getChatMessages(widget.chatId);
-                    final idx = msgs.indexWhere(
-                      (m) => m['conversation_id']?.toString() == id,
-                    );
-                    if (idx != -1 && _scrollController.hasClients) {
-                      _scrollController.animateTo(
-                        (idx * 72.0).clamp(
-                          0.0,
-                          _scrollController.position.maxScrollExtent,
-                        ),
-                        duration: const Duration(milliseconds: 350),
-                        curve: Curves.easeOutCubic,
-                      );
-                    }
-                  },
-                );
-              },
-              icon: const SizedBox(
-                width: 24,
-                height: 24,
-                child: Stack(
-                  clipBehavior: Clip.none,
-                  alignment: Alignment.center,
-                  children: [
-                    Icon(Icons.search_rounded, size: 22),
-                    Positioned(
-                      top: -1,
-                      right: -2,
-                      child: Icon(
-                        Icons.auto_awesome,
-                        size: 10,
-                        color: kAccentVariant,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
             IconButton(
               tooltip: 'Live Type & Draw',
               onPressed: () {
@@ -1008,65 +1054,16 @@ class _GroupChatPageState extends State<GroupChatPage>
                 duration: Duration(milliseconds: 140),
               ),
               onSelected: (value) async {
-                if (value == 'info') {
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => GroupInfoPage(chatId: widget.chatId),
-                    ),
-                  );
-                } else if (value == 'select') {
-                  _enterSelectionMode();
-                } else if (value == 'live_type') {
-                  final grp = AppState.instance.findContactById(widget.chatId);
-                  final grpName = grp?['name']?.toString() ?? 'Group';
-                  final grpPic = grp?['profile_pic']?.toString() ??
-                      AppConstants.defaultAvatarUrl;
-                  Navigator.push(
-                    context,
-                    MaterialPageRoute(
-                      builder: (_) => LiveTypePage(
-                        chatId: widget.chatId,
-                        title: grpName,
-                        avatarUrl: grpPic,
-                        isGroup: true,
-                      ),
-                    ),
-                  );
-                } else if (value == 'wallpaper') {
-                  showWallpaperPickerSheet(
-                    context,
-                    title: 'Group Wallpaper',
-                    currentValue: AppState.instance
-                        .getEffectiveChatBackground(widget.chatId),
-                    onSelected: (val) => AppState.instance
-                        .setChatBackground(widget.chatId, val),
-                  );
-                } else if (value == 'search') {
+                if (value == 'search') {
                   showSemanticSearchSheet(
                     context,
                     chatId: widget.chatId,
-                    onSelectMessageId: (id) {
-                      final msgs =
-                          AppState.instance.getChatMessages(widget.chatId);
-                      final idx = msgs.indexWhere(
-                        (m) => m['conversation_id']?.toString() == id,
-                      );
-                      if (idx != -1 && _scrollController.hasClients) {
-                        _scrollController.animateTo(
-                          (idx * 72.0).clamp(
-                            0.0,
-                            _scrollController.position.maxScrollExtent,
-                          ),
-                          duration: const Duration(milliseconds: 350),
-                          curve: Curves.easeOutCubic,
-                        );
-                      }
-                    },
+                    onSelectMessageId: _jumpToMessageById,
                   );
-                } else if (value == 'sync') {
-                  await _syncNewMessages();
-                  await SyncQueueService.instance.flushQueue();
+                } else if (value == 'select') {
+                  _enterSelectionMode();
+                } else if (value == 'vault') {
+                  showVaultModeSheet(context, chatId: widget.chatId);
                 } else if (value == 'copy_code') {
                   final messenger = ScaffoldMessenger.of(context);
                   await Clipboard.setData(ClipboardData(text: widget.chatId));
@@ -1085,86 +1082,6 @@ class _GroupChatPageState extends State<GroupChatPage>
                 }
               },
               itemBuilder: (_) => [
-                PopupMenuItem(
-                  value: 'info',
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.info_outline_rounded,
-                        size: 18,
-                        color: c.textPrimary,
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        'Group Info',
-                        style: GoogleFonts.josefinSans(
-                          color: c.textPrimary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'select',
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.checklist_rounded,
-                        size: 18,
-                        color: c.textPrimary,
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        'Select Messages',
-                        style: GoogleFonts.josefinSans(
-                          color: c.textPrimary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'live_type',
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.draw_outlined,
-                        size: 18,
-                        color: c.textPrimary,
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        'Live Type & Draw',
-                        style: GoogleFonts.josefinSans(
-                          color: c.textPrimary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-                PopupMenuItem(
-                  value: 'wallpaper',
-                  child: Row(
-                    children: [
-                      Icon(
-                        Icons.wallpaper_rounded,
-                        size: 18,
-                        color: c.textPrimary,
-                      ),
-                      const SizedBox(width: 10),
-                      Text(
-                        'Chat Wallpaper',
-                        style: GoogleFonts.josefinSans(
-                          color: c.textPrimary,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
                 PopupMenuItem(
                   value: 'search',
                   child: Row(
@@ -1186,17 +1103,43 @@ class _GroupChatPageState extends State<GroupChatPage>
                   ),
                 ),
                 PopupMenuItem(
-                  value: 'sync',
+                  value: 'vault',
                   child: Row(
                     children: [
                       Icon(
-                        Icons.sync_rounded,
+                        VaultService.instance.isEnabled(widget.chatId)
+                            ? Icons.lock_rounded
+                            : Icons.lock_open_rounded,
+                        size: 18,
+                        color: VaultService.instance.isEnabled(widget.chatId)
+                            ? kAccent
+                            : c.textPrimary,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        VaultService.instance.isEnabled(widget.chatId)
+                            ? 'Vault Mode (On)'
+                            : 'Vault Mode (E2EE)',
+                        style: GoogleFonts.josefinSans(
+                          color: c.textPrimary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                PopupMenuItem(
+                  value: 'select',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.checklist_rounded,
                         size: 18,
                         color: c.textPrimary,
                       ),
                       const SizedBox(width: 10),
                       Text(
-                        'Sync Messages',
+                        'Select Messages',
                         style: GoogleFonts.josefinSans(
                           color: c.textPrimary,
                           fontWeight: FontWeight.w500,
@@ -1283,6 +1226,7 @@ class _GroupChatPageState extends State<GroupChatPage>
               children: [
                 Column(
                   children: [
+                    const NetworkStatusStrip(),
                     ValueListenableBuilder<List<Map<String, dynamic>>>(
                       valueListenable: ScheduledMessageService.instance.items,
                       builder: (_, _, _) {
@@ -1397,7 +1341,17 @@ class _GroupChatPageState extends State<GroupChatPage>
                                   realIndex,
                                 );
 
+                                final msgId =
+                                    msg['conversation_id']?.toString() ?? '';
+                                final itemKey = msgId.isNotEmpty
+                                    ? _messageKeys.putIfAbsent(
+                                        msgId,
+                                        () => GlobalKey(),
+                                      )
+                                    : null;
+
                                 return Column(
+                                  key: itemKey,
                                   mainAxisSize: MainAxisSize.min,
                                   children: [
                                     if (dateLabel != null)

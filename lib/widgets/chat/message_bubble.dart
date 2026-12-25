@@ -2,8 +2,10 @@ import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/constants/app_constants.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/link_preview_service.dart';
+import 'package:aera/core/services/reaction_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/vanish_service.dart';
+import 'package:aera/core/services/vault_service.dart';
 import 'package:aera/core/utils/message_parser.dart';
 import 'package:aera/widgets/cached_chat_image.dart';
 import 'package:aera/widgets/chat/link_preview_card.dart';
@@ -61,27 +63,264 @@ class MessageBubble extends StatelessWidget {
   Widget build(BuildContext context) {
     final bool isSentByMe = message['user_sent'] == 'yes';
     final String type = message['type']?.toString() ?? 'message';
+    final String chatId = message['chat_id']?.toString() ?? '';
+    final String msgId = message['conversation_id']?.toString() ?? '';
     final String originalRawMsg = message['msg']?.toString() ?? '';
+
+    Widget? buildReactionOverlay() {
+      if (chatId.isEmpty || msgId.isEmpty || type == 'temp') return null;
+      return ValueListenableBuilder<Map<String, Map<String, Map<String, String>>>>(
+        valueListenable: ReactionService.instance.all,
+        builder: (_, _, _) {
+          final counts = ReactionService.instance.groupedCounts(
+            chatId,
+            msgId,
+          );
+          if (counts.isEmpty) return const SizedBox.shrink();
+          final myEmail = AuthService.instance.currentEmail ?? '';
+          final myEmoji = ReactionService.instance
+                  .reactionsForMessage(chatId, msgId)[myEmail] ??
+              '';
+          return Wrap(
+            spacing: 4,
+            runSpacing: 4,
+            children: counts.entries.map((e) {
+              final active = e.key == myEmoji;
+              return GestureDetector(
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  ReactionService.instance.toggleReaction(
+                    chatId: chatId,
+                    msgId: msgId,
+                    userEmail: myEmail,
+                    emoji: e.key,
+                  );
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 1.5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: active
+                        ? kPrimaryVariant
+                        : const Color(0xFF141D32),
+                    borderRadius: BorderRadius.circular(12),
+                    border: Border.all(
+                      color: active ? kAccent : kDivider,
+                      width: 1,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.28),
+                        blurRadius: 4,
+                        offset: const Offset(0, 1),
+                      ),
+                    ],
+                  ),
+                  child: Text(
+                    e.value > 1 ? '${e.key} ${e.value}' : e.key,
+                    style: GoogleFonts.exo2(
+                      fontSize: 11,
+                      color: Colors.white,
+                      fontWeight: FontWeight.w500,
+                    ),
+                  ),
+                ),
+              );
+            }).toList(),
+          );
+        },
+      );
+    }
+
+    Widget wrapWithReactions(Widget bubble) {
+      if (chatId.isEmpty || msgId.isEmpty || type == 'temp') return bubble;
+      Offset? tapPos;
+      return GestureDetector(
+        onDoubleTapDown: (details) => tapPos = details.globalPosition,
+        onDoubleTap: () {
+          HapticFeedback.lightImpact();
+          final box = context.findRenderObject() as RenderBox?;
+          final fallback = box != null
+              ? box.localToGlobal(box.size.center(Offset.zero))
+              : Offset(MediaQuery.sizeOf(context).width / 2,
+                  MediaQuery.sizeOf(context).height / 2);
+          _showQuickReactionPicker(
+            context,
+            chatId,
+            msgId,
+            tapPos ?? fallback,
+          );
+        },
+        child: bubble,
+      );
+    }
+
+    final reactionOverlay = buildReactionOverlay();
+
+    // Decrypt Vault Mode messages transparently if passphrase matches
+    if (VaultService.isEncrypted(originalRawMsg)) {
+      return ValueListenableBuilder<Map<String, String>>(
+        valueListenable: VaultService.instance.chatKeys,
+        builder: (_, _, _) {
+          final decrypted =
+              VaultService.instance.tryDecrypt(chatId, originalRawMsg);
+          final displayText = decrypted ?? 'Encrypted message (set Vault key)';
+          return wrapWithReactions(
+            _buildBubbleFor(
+              context,
+              isSentByMe: isSentByMe,
+              type: 'message',
+              rawMsg: displayText,
+              reactionOverlay: reactionOverlay,
+              isVaultEncrypted: true,
+              isVaultLocked: decrypted == null,
+            ),
+          );
+        },
+      );
+    }
+
     final vanish = VanishService.tryUnwrap(originalRawMsg);
 
     if (vanish != null) {
       return ValueListenableBuilder<int>(
         valueListenable: VanishService.instance.tick,
-        builder: (_, _, _) => _buildBubbleFor(
-          context,
-          isSentByMe: isSentByMe,
-          type: type,
-          rawMsg:
-              '${vanish.body}  ⏱${VanishService.formatRemaining(vanish.remainingSeconds)}',
+        builder: (_, _, _) => wrapWithReactions(
+          _buildBubbleFor(
+            context,
+            isSentByMe: isSentByMe,
+            type: type,
+            rawMsg:
+                '${vanish.body}  ⏱${VanishService.formatRemaining(vanish.remainingSeconds)}',
+            reactionOverlay: reactionOverlay,
+          ),
         ),
       );
     }
 
-    return _buildBubbleFor(
-      context,
-      isSentByMe: isSentByMe,
-      type: type,
-      rawMsg: originalRawMsg,
+    return wrapWithReactions(
+      _buildBubbleFor(
+        context,
+        isSentByMe: isSentByMe,
+        type: type,
+        rawMsg: originalRawMsg,
+        reactionOverlay: reactionOverlay,
+      ),
+    );
+  }
+
+  void _showQuickReactionPicker(
+    BuildContext context,
+    String chatId,
+    String msgId,
+    Offset anchor,
+  ) {
+    final myEmail = AuthService.instance.currentEmail ?? '';
+    final activeEmoji =
+        ReactionService.instance.reactionsForMessage(chatId, msgId)[myEmail] ??
+            '';
+    final screen = MediaQuery.sizeOf(context);
+    final c = AppThemeColors.of(context);
+    const barWidth = 286.0;
+    const barHeight = 52.0;
+
+    final left = (anchor.dx - barWidth / 2)
+        .clamp(12.0, (screen.width - barWidth - 12.0).clamp(12.0, double.infinity));
+    final top = (anchor.dy - barHeight - 28.0)
+        .clamp(MediaQuery.paddingOf(context).top + 56.0, screen.height - barHeight - 96.0);
+
+    showGeneralDialog<void>(
+      context: context,
+      barrierDismissible: true,
+      barrierLabel: 'Dismiss reactions',
+      barrierColor: Colors.black.withValues(alpha: 0.16),
+      transitionDuration: const Duration(milliseconds: 170),
+      pageBuilder: (ctx, _, _) => Stack(
+        children: [
+          Positioned(
+            left: left,
+            top: top,
+            width: barWidth,
+            height: barHeight,
+            child: Material(
+              color: Colors.transparent,
+              child: Container(
+                padding: const EdgeInsets.symmetric(horizontal: 10),
+                decoration: BoxDecoration(
+                  color: c.isDark
+                      ? const Color(0xFF141D32)
+                      : c.surface,
+                  borderRadius: BorderRadius.circular(28),
+                  border: Border.all(
+                    color: c.isDark
+                        ? Colors.white.withValues(alpha: 0.12)
+                        : c.border,
+                    width: 1,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.34),
+                      blurRadius: 18,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Row(
+                  mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                  children: ReactionService.quickEmojis.map((emoji) {
+                    final isActive = emoji == activeEmoji;
+                    return InkWell(
+                      borderRadius: BorderRadius.circular(20),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        ReactionService.instance.toggleReaction(
+                          chatId: chatId,
+                          msgId: msgId,
+                          userEmail: myEmail,
+                          emoji: emoji,
+                        );
+                        Navigator.pop(ctx);
+                      },
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 140),
+                        width: 40,
+                        height: 40,
+                        alignment: Alignment.center,
+                        decoration: BoxDecoration(
+                          color: isActive
+                              ? kPrimaryVariant.withValues(alpha: 0.45)
+                              : Colors.transparent,
+                          shape: BoxShape.circle,
+                        ),
+                        child: Text(
+                          emoji,
+                          style: TextStyle(fontSize: isActive ? 25 : 23),
+                        ),
+                      ),
+                    );
+                  }).toList(),
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+      transitionBuilder: (ctx, anim, _, child) {
+        final curved = CurvedAnimation(parent: anim, curve: Curves.easeOutBack);
+        return FadeTransition(
+          opacity: anim,
+          child: ScaleTransition(
+            scale: Tween<double>(begin: 0.82, end: 1.0).animate(curved),
+            alignment: Alignment(
+              ((anchor.dx - left) / barWidth * 2 - 1).clamp(-1.0, 1.0),
+              0.8,
+            ),
+            child: child,
+          ),
+        );
+      },
     );
   }
 
@@ -90,6 +329,9 @@ class MessageBubble extends StatelessWidget {
     required bool isSentByMe,
     required String type,
     required String rawMsg,
+    Widget? reactionOverlay,
+    bool isVaultEncrypted = false,
+    bool isVaultLocked = false,
   }) {
 
     if (type == 'temp') {
@@ -141,6 +383,8 @@ class MessageBubble extends StatelessWidget {
                     parsedImage: parsedImage,
                     parsedReply: parsedReply,
                     rawMsg: rawMsg,
+                    isVaultEncrypted: isVaultEncrypted,
+                    isVaultLocked: isVaultLocked,
                   ),
                 ),
               ),
@@ -155,6 +399,9 @@ class MessageBubble extends StatelessWidget {
       timeStr: timeStr,
       showSeen: showSeenIndicator,
       isSeen: isSeen,
+      chatId: message['chat_id']?.toString() ?? '',
+      msgId: message['conversation_id']?.toString() ?? '',
+      reactionOverlay: reactionOverlay,
       onLongPressStart: (details) => _showContextMenu(
         context,
         details.globalPosition,
@@ -169,6 +416,8 @@ class MessageBubble extends StatelessWidget {
         parsedImage: parsedImage,
         parsedReply: parsedReply,
         rawMsg: rawMsg,
+        isVaultEncrypted: isVaultEncrypted,
+        isVaultLocked: isVaultLocked,
       ),
     );
   }
@@ -348,6 +597,8 @@ class MessageBubble extends StatelessWidget {
     required ParsedImageMessage? parsedImage,
     required ParsedReplyMessage? parsedReply,
     required String rawMsg,
+    bool isVaultEncrypted = false,
+    bool isVaultLocked = false,
   }) {
     final seenDot =
         isSentByMe && showSeenIndicator ? (isSeen ? '◯' : '⬤') : '';
@@ -595,10 +846,39 @@ class MessageBubble extends StatelessWidget {
                 isSentByMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
             children: [
               if (showGroupSender) _buildGroupSenderHeader(senderPic, headerName),
-              _buildHighlightedText(
-                displayMsg,
-                style: GoogleFonts.josefinSans(color: Colors.black),
-              ),
+              if (isVaultEncrypted)
+                Row(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.center,
+                  children: [
+                    Icon(
+                      isVaultLocked
+                          ? Icons.lock_rounded
+                          : Icons.shield_outlined,
+                      size: 13,
+                      color: Colors.black.withValues(alpha: 0.52),
+                    ),
+                    const SizedBox(width: 5),
+                    Flexible(
+                      child: _buildHighlightedText(
+                        displayMsg,
+                        style: GoogleFonts.josefinSans(
+                          color: isVaultLocked
+                              ? Colors.black.withValues(alpha: 0.65)
+                              : Colors.black,
+                          fontStyle: isVaultLocked
+                              ? FontStyle.italic
+                              : FontStyle.normal,
+                        ),
+                      ),
+                    ),
+                  ],
+                )
+              else
+                _buildHighlightedText(
+                  displayMsg,
+                  style: GoogleFonts.josefinSans(color: Colors.black),
+                ),
               if (LinkPreviewService.extractFirstUrl(displayMsg) != null)
                 LinkPreviewCard(
                   url: LinkPreviewService.extractFirstUrl(displayMsg)!,
@@ -1414,6 +1694,9 @@ class _TapRevealBubble extends StatefulWidget {
   final String timeStr;
   final bool showSeen;
   final bool isSeen;
+  final String chatId;
+  final String msgId;
+  final Widget? reactionOverlay;
   final GestureLongPressStartCallback? onLongPressStart;
   final Widget child;
 
@@ -1423,6 +1706,9 @@ class _TapRevealBubble extends StatefulWidget {
     required this.showSeen,
     required this.isSeen,
     required this.child,
+    this.chatId = '',
+    this.msgId = '',
+    this.reactionOverlay,
     this.onLongPressStart,
   });
 
@@ -1446,50 +1732,123 @@ class _TapRevealBubbleState extends State<_TapRevealBubble> {
         ? (widget.isSeen ? ' • Seen' : ' • Sent')
         : '';
 
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      crossAxisAlignment: CrossAxisAlignment.stretch,
-      children: [
-        GestureDetector(
-          behavior: HitTestBehavior.opaque,
-          onTap: _toggleTime,
-          onLongPressStart: widget.onLongPressStart,
-          child: widget.child,
-        ),
-        AnimatedSize(
-          duration: const Duration(milliseconds: 200),
-          curve: Curves.easeOutCubic,
-          alignment: widget.isSentByMe
-              ? Alignment.centerRight
-              : Alignment.centerLeft,
-          child: (_showTime && widget.timeStr.isNotEmpty)
-              ? AnimatedOpacity(
-                  duration: const Duration(milliseconds: 180),
-                  opacity: _showTime ? 1.0 : 0.0,
-                  child: Padding(
-                    padding: EdgeInsets.only(
-                      left: widget.isSentByMe ? 48 : 16,
-                      right: widget.isSentByMe ? 16 : 48,
-                      bottom: 8,
-                    ),
-                    child: Align(
-                      alignment: widget.isSentByMe
-                          ? Alignment.centerRight
-                          : Alignment.centerLeft,
-                      child: Text(
-                        '${widget.timeStr}$statusSuffix',
-                        style: GoogleFonts.spaceGrotesk(
-                          fontSize: 10.5,
-                          fontWeight: FontWeight.w500,
-                          color: c.textSecondary,
+    final Widget bubbleContent = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: _toggleTime,
+      onLongPressStart: widget.onLongPressStart,
+      child: widget.child,
+    );
+
+    if (widget.reactionOverlay == null ||
+        widget.chatId.isEmpty ||
+        widget.msgId.isEmpty) {
+      return Column(
+        mainAxisSize: MainAxisSize.min,
+        crossAxisAlignment: CrossAxisAlignment.stretch,
+        children: [
+          bubbleContent,
+          AnimatedSize(
+            duration: const Duration(milliseconds: 200),
+            curve: Curves.easeOutCubic,
+            alignment: widget.isSentByMe
+                ? Alignment.centerRight
+                : Alignment.centerLeft,
+            child: (_showTime && widget.timeStr.isNotEmpty)
+                ? AnimatedOpacity(
+                    duration: const Duration(milliseconds: 180),
+                    opacity: _showTime ? 1.0 : 0.0,
+                    child: Padding(
+                      padding: EdgeInsets.only(
+                        left: widget.isSentByMe ? 48 : 16,
+                        right: widget.isSentByMe ? 16 : 48,
+                        bottom: 8,
+                      ),
+                      child: Align(
+                        alignment: widget.isSentByMe
+                            ? Alignment.centerRight
+                            : Alignment.centerLeft,
+                        child: Text(
+                          '${widget.timeStr}$statusSuffix',
+                          style: GoogleFonts.spaceGrotesk(
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w500,
+                            color: c.textSecondary,
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                )
-              : const SizedBox.shrink(),
-        ),
-      ],
+                  )
+                : const SizedBox.shrink(),
+          ),
+        ],
+      );
+    }
+
+    return ValueListenableBuilder<Map<String, Map<String, Map<String, String>>>>(
+      valueListenable: ReactionService.instance.all,
+      builder: (_, _, _) {
+        final hasReactions = ReactionService.instance
+            .groupedCounts(widget.chatId, widget.msgId)
+            .isNotEmpty;
+
+        return Padding(
+          padding: EdgeInsets.only(bottom: hasReactions && !_showTime ? 10 : 0),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              hasReactions
+                  ? Stack(
+                      clipBehavior: Clip.none,
+                      children: [
+                        bubbleContent,
+                        Positioned(
+                          bottom: -4,
+                          left: widget.isSentByMe ? null : 16,
+                          right: widget.isSentByMe ? 16 : null,
+                          child: widget.reactionOverlay!,
+                        ),
+                      ],
+                    )
+                  : bubbleContent,
+              AnimatedSize(
+                duration: const Duration(milliseconds: 200),
+                curve: Curves.easeOutCubic,
+                alignment: widget.isSentByMe
+                    ? Alignment.centerRight
+                    : Alignment.centerLeft,
+                child: (_showTime && widget.timeStr.isNotEmpty)
+                    ? AnimatedOpacity(
+                        duration: const Duration(milliseconds: 180),
+                        opacity: _showTime ? 1.0 : 0.0,
+                        child: Padding(
+                          padding: EdgeInsets.only(
+                            left: widget.isSentByMe ? 48 : 16,
+                            right: widget.isSentByMe ? 16 : 48,
+                            top: hasReactions ? 8 : 0,
+                            bottom: 8,
+                          ),
+                          child: Align(
+                            alignment: widget.isSentByMe
+                                ? Alignment.centerRight
+                                : Alignment.centerLeft,
+                            child: Text(
+                              '${widget.timeStr}$statusSuffix',
+                              style: GoogleFonts.spaceGrotesk(
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w500,
+                                color: c.textSecondary,
+                              ),
+                            ),
+                          ),
+                        ),
+                      )
+                    : const SizedBox.shrink(),
+              ),
+            ],
+          ),
+        );
+      },
     );
   }
 }

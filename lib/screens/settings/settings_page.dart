@@ -932,6 +932,17 @@ class _SettingsPageState extends State<SettingsPage> {
                   onChanged: AppState.instance.setHapticsEnabled,
                 ),
               ),
+              const _GroupDivider(),
+              ValueListenableBuilder<bool>(
+                valueListenable: AppState.instance.showOnlineStrip,
+                builder: (_, showStrip, _) => _SwitchSettingTile(
+                  icon: Icons.people_outline_rounded,
+                  title: 'Online Now Strip',
+                  subtitle: 'Show active friends bar at top of Home',
+                  value: showStrip,
+                  onChanged: AppState.instance.setShowOnlineStrip,
+                ),
+              ),
             ],
           ),
           const SizedBox(height: 18),

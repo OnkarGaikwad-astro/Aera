@@ -11,6 +11,8 @@ import 'package:aera/core/services/share_intent_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
 import 'package:aera/core/services/vanish_service.dart';
+import 'package:aera/core/services/reaction_service.dart';
+import 'package:aera/core/services/vault_service.dart';
 import 'package:aera/firebase_options.dart';
 import 'package:aera/screens/auth/login_page.dart';
 import 'package:aera/screens/home/home_page.dart';
@@ -41,6 +43,8 @@ Future<void> main() async {
   ]);
 
   AppState.instance.loadFromCache();
+  VaultService.instance.loadFromCache();
+  ReactionService.instance.loadFromCache();
 
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   await NotificationService.instance.initialize();

@@ -44,6 +44,7 @@ class AppState {
   final ValueNotifier<bool> notificationPreviewsEnabled =
       ValueNotifier<bool>(true);
   final ValueNotifier<bool> swipeToReplyEnabled = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> showOnlineStrip = ValueNotifier<bool>(false);
   final ValueNotifier<int> imageQuality = ValueNotifier<int>(35);
   final ValueNotifier<bool> aiContextEnabled = ValueNotifier<bool>(true);
   final ValueNotifier<int> aiContextDepth = ValueNotifier<int>(8);
@@ -97,6 +98,8 @@ class AppState {
         (themeBox.get('semanticSearchLimit') as int?) ?? 12;
     defaultSpeakerOn.value =
         (themeBox.get('defaultSpeakerOn') as bool?) ?? false;
+    showOnlineStrip.value =
+        (themeBox.get('showOnlineStrip') as bool?) ?? false;
     ringTimeoutSeconds.value =
         (themeBox.get('ringTimeoutSeconds') as int?) ?? 45;
     callQualityMode.value =
@@ -318,6 +321,11 @@ class AppState {
   void setSemanticSearchLimit(int value) {
     semanticSearchLimit.value = value;
     Hive.box(AppConstants.hiveBoxTheme).put('semanticSearchLimit', value);
+  }
+
+  void setShowOnlineStrip(bool value) {
+    showOnlineStrip.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('showOnlineStrip', value);
   }
 
   void setDefaultSpeakerOn(bool value) {

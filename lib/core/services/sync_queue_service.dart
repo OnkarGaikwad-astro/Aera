@@ -7,6 +7,7 @@ import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/media_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/utils/message_parser.dart';
+import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:image_picker/image_picker.dart';
 
@@ -16,12 +17,26 @@ class SyncQueueService {
 
   bool _isFlushing = false;
   Timer? _retryTimer;
+  VoidCallback? _boxListener;
+
+  final ValueNotifier<bool> isSyncingNotifier = ValueNotifier<bool>(false);
+  final ValueNotifier<int> pendingCountNotifier = ValueNotifier<int>(0);
 
   Box get _box => Hive.box(AppConstants.hiveBoxOutbox);
 
+  void _syncPendingCount() {
+    pendingCountNotifier.value = _box.length;
+  }
+
   void startAutoRetry() {
+    _syncPendingCount();
+    if (_boxListener == null) {
+      _boxListener = _syncPendingCount;
+      _box.listenable().addListener(_boxListener!);
+    }
     _retryTimer?.cancel();
     _retryTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+      _syncPendingCount();
       if (_box.isNotEmpty) {
         flushQueue();
       }
@@ -31,6 +46,10 @@ class SyncQueueService {
   void stopAutoRetry() {
     _retryTimer?.cancel();
     _retryTimer = null;
+    if (_boxListener != null) {
+      _box.listenable().removeListener(_boxListener!);
+      _boxListener = null;
+    }
   }
 
   int get pendingCount => _box.length;
@@ -376,10 +395,12 @@ class SyncQueueService {
   }
 
   Future<void> flushQueue() async {
+    _syncPendingCount();
     if (_isFlushing || _box.isEmpty || !AuthService.instance.isLoggedIn) {
       return;
     }
     _isFlushing = true;
+    isSyncingNotifier.value = true;
 
     try {
       final keys = _box.keys.toList();
@@ -387,12 +408,14 @@ class SyncQueueService {
         final raw = _box.get(key);
         if (raw is! Map) {
           await _box.delete(key);
+          _syncPendingCount();
           continue;
         }
         final item = Map<String, dynamic>.from(raw);
         final success = await _processItem(item);
         if (success) {
           await _box.delete(key);
+          _syncPendingCount();
         } else {
           // Stop flushing further items on network failure to preserve order
           break;
@@ -400,6 +423,8 @@ class SyncQueueService {
       }
     } finally {
       _isFlushing = false;
+      isSyncingNotifier.value = false;
+      _syncPendingCount();
     }
   }
 

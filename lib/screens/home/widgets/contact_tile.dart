@@ -2,6 +2,7 @@ import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/constants/app_constants.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
+import 'package:aera/core/services/vault_service.dart';
 import 'package:aera/core/utils/message_parser.dart';
 import 'package:aera/widgets/chat/typing_indicator.dart';
 import 'package:aera/widgets/online_buddy_badge.dart';
@@ -81,7 +82,13 @@ class ContactTile extends StatelessWidget {
     return unread;
   }
 
-  ({String text, bool isImage, String? imageUrl}) _lastMessagePreview(
+  ({
+    String text,
+    bool isImage,
+    String? imageUrl,
+    bool isEncrypted,
+    bool isVanish,
+  }) _lastMessagePreview(
     Map<String, dynamic> allChats,
   ) {
     final chatsMap = allChats['chats'];
@@ -93,7 +100,10 @@ class ContactTile extends StatelessWidget {
         if (count > 0 && messages is List && messages.isNotEmpty) {
           final last = messages.last;
           final raw = last['msg']?.toString() ?? '';
+          final trimmedRaw = raw.trim();
           final type = last['type']?.toString();
+          final isEncrypted = trimmedRaw.startsWith('enc:v1:');
+          final isVanish = trimmedRaw.startsWith('{"_v":1,');
           final img = type != 'reply'
               ? MessageParser.parseImageMessage(raw, type: type)
               : null;
@@ -102,6 +112,8 @@ class ContactTile extends StatelessWidget {
               text: img.caption.isNotEmpty ? img.caption : 'Photo',
               isImage: true,
               imageUrl: img.imageUrl,
+              isEncrypted: false,
+              isVanish: false,
             );
           }
           final formatted = MessageParser.formatLastMessagePreview(
@@ -115,26 +127,41 @@ class ContactTile extends StatelessWidget {
                   : 'Photo',
               isImage: true,
               imageUrl: null,
+              isEncrypted: false,
+              isVanish: false,
             );
           }
           return (
             text: formatted,
             isImage: formatted == 'Photo' || formatted == ' ◯ Image',
             imageUrl: null,
+            isEncrypted: isEncrypted,
+            isVanish: isVanish,
           );
         }
       }
     }
     final fallback = contact['last_msg']?.toString() ?? '';
     if (fallback.isEmpty) {
-      return (text: 'Send first message', isImage: false, imageUrl: null);
+      return (
+        text: 'Send first message',
+        isImage: false,
+        imageUrl: null,
+        isEncrypted: false,
+        isVanish: false,
+      );
     }
+    final trimmedFallback = fallback.trim();
+    final isEncrypted = trimmedFallback.startsWith('enc:v1:');
+    final isVanish = trimmedFallback.startsWith('{"_v":1,');
     final img = MessageParser.parseImageMessage(fallback);
     if (img != null) {
       return (
         text: img.caption.isNotEmpty ? img.caption : 'Photo',
         isImage: true,
         imageUrl: img.imageUrl,
+        isEncrypted: false,
+        isVanish: false,
       );
     }
     final formatted = MessageParser.formatLastMessagePreview(fallback);
@@ -144,12 +171,16 @@ class ContactTile extends StatelessWidget {
         text: cleaned.isNotEmpty ? cleaned : 'Photo',
         isImage: true,
         imageUrl: null,
+        isEncrypted: false,
+        isVanish: false,
       );
     }
     return (
       text: formatted,
       isImage: formatted == 'Photo' || formatted == ' ◯ Image',
       imageUrl: null,
+      isEncrypted: isEncrypted,
+      isVanish: isVanish,
     );
   }
 
@@ -553,6 +584,24 @@ class ContactTile extends StatelessWidget {
                                     ),
                                   ],
                                   if (chatId.isNotEmpty &&
+                                      VaultService.instance.isEnabled(chatId)) ...[
+                                    const SizedBox(width: 5),
+                                    Icon(
+                                      Icons.shield_outlined,
+                                      size: 12.5,
+                                      color: c.textSecondary,
+                                    ),
+                                  ],
+                                  if (chatId.isNotEmpty &&
+                                      AppState.instance.getVanishSeconds(chatId) > 0) ...[
+                                    const SizedBox(width: 5),
+                                    Icon(
+                                      Icons.timer_outlined,
+                                      size: 12.5,
+                                      color: c.textSecondary,
+                                    ),
+                                  ],
+                                  if (chatId.isNotEmpty &&
                                       AppState.instance.isChatMuted(chatId)) ...[
                                     const SizedBox(width: 5),
                                     Icon(
@@ -712,22 +761,67 @@ class ContactTile extends StatelessWidget {
                                                   ),
                                                 ],
                                               )
-                                            : Text(
-                                                preview.text,
-                                                overflow: TextOverflow.ellipsis,
-                                                maxLines: 1,
-                                                style: GoogleFonts.exo2(
-                                                  fontSize: 12.5,
-                                                  color: msgSeen
-                                                      ? c.textSecondary
-                                                      : (c.isDark
-                                                          ? kTextPrimary
-                                                          : kPrimaryVariant),
-                                                  fontWeight: msgSeen
-                                                      ? FontWeight.w400
-                                                      : FontWeight.w500,
-                                                ),
-                                              ),
+                                            : (preview.isEncrypted ||
+                                                    preview.isVanish)
+                                                ? Row(
+                                                    mainAxisSize:
+                                                        MainAxisSize.min,
+                                                    children: [
+                                                      Icon(
+                                                        preview.isEncrypted
+                                                            ? Icons
+                                                                .shield_outlined
+                                                            : Icons
+                                                                .timer_outlined,
+                                                        size: 13.5,
+                                                        color: msgSeen
+                                                            ? c.textSecondary
+                                                            : (c.isDark
+                                                                ? kPendingBubbleColor
+                                                                : kPrimaryVariant),
+                                                      ),
+                                                      const SizedBox(width: 5),
+                                                      Flexible(
+                                                        child: Text(
+                                                          preview.text,
+                                                          overflow: TextOverflow
+                                                              .ellipsis,
+                                                          maxLines: 1,
+                                                          style:
+                                                              GoogleFonts.exo2(
+                                                            fontSize: 12.5,
+                                                            color: msgSeen
+                                                                ? c.textSecondary
+                                                                : (c.isDark
+                                                                    ? kTextPrimary
+                                                                    : kPrimaryVariant),
+                                                            fontWeight: msgSeen
+                                                                ? FontWeight
+                                                                    .w400
+                                                                : FontWeight
+                                                                    .w500,
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  )
+                                                : Text(
+                                                    preview.text,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    maxLines: 1,
+                                                    style: GoogleFonts.exo2(
+                                                      fontSize: 12.5,
+                                                      color: msgSeen
+                                                          ? c.textSecondary
+                                                          : (c.isDark
+                                                              ? kTextPrimary
+                                                              : kPrimaryVariant),
+                                                      fontWeight: msgSeen
+                                                          ? FontWeight.w400
+                                                          : FontWeight.w500,
+                                                    ),
+                                                  ),
                                   ),
                                   if (!msgSeen) ...[
                                     const SizedBox(width: 8),
