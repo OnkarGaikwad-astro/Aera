@@ -91,21 +91,26 @@ class _CallOverlayState extends State<CallOverlay> {
     );
   }
 
-  Widget _buildBackground(String avatarUrl) {
+  Widget _buildBackground(String avatarUrl, {required bool isDark}) {
     return Stack(
       fit: StackFit.expand,
       children: [
-        // Aera's authentic deep-space gradient base
-        const DecoratedBox(
+        DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topLeft,
               end: Alignment.bottomRight,
-              colors: [
-                Color(0xFF0E1D3B),
-                kBackground,
-                Color(0xFF0C1E28),
-              ],
+              colors: isDark
+                  ? const [
+                      Color(0xFF0E1D3B),
+                      kBackground,
+                      Color(0xFF0C1E28),
+                    ]
+                  : const [
+                      Color(0xFFF7F1E7),
+                      kLightBackground,
+                      Color(0xFFDFCEB8),
+                    ],
             ),
           ),
         ),
@@ -114,7 +119,7 @@ class _CallOverlayState extends State<CallOverlay> {
           ImageFiltered(
             imageFilter: ImageFilter.blur(sigmaX: 70, sigmaY: 70),
             child: Opacity(
-              opacity: 0.36,
+              opacity: isDark ? 0.36 : 0.22,
               child: CachedNetworkImage(
                 imageUrl: avatarUrl,
                 fit: BoxFit.cover,
@@ -122,18 +127,23 @@ class _CallOverlayState extends State<CallOverlay> {
               ),
             ),
           ),
-        // Soft natural tint wash using Aera's orbit blue & sea-teal
         DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
               begin: Alignment.topCenter,
               end: Alignment.bottomCenter,
               stops: const [0.0, 0.44, 1.0],
-              colors: [
-                kPrimary.withValues(alpha: 0.48),
-                kBackground.withValues(alpha: 0.36),
-                kBackground.withValues(alpha: 0.88),
-              ],
+              colors: isDark
+                  ? [
+                      kPrimary.withValues(alpha: 0.48),
+                      kBackground.withValues(alpha: 0.36),
+                      kBackground.withValues(alpha: 0.88),
+                    ]
+                  : [
+                      const Color(0xFFFAF6F0).withValues(alpha: 0.56),
+                      kLightBackground.withValues(alpha: 0.36),
+                      const Color(0xFFDCCBB4).withValues(alpha: 0.82),
+                    ],
             ),
           ),
         ),
@@ -148,7 +158,8 @@ class _CallOverlayState extends State<CallOverlay> {
                 shape: BoxShape.circle,
                 gradient: RadialGradient(
                   colors: [
-                    kAccent.withValues(alpha: 0.14),
+                    (isDark ? kAccent : const Color(0xFFB5935A))
+                        .withValues(alpha: isDark ? 0.14 : 0.18),
                     Colors.transparent,
                   ],
                 ),
@@ -161,11 +172,14 @@ class _CallOverlayState extends State<CallOverlay> {
   }
 
   Widget _buildMinimizedBanner(CallSessionState state) {
+    final c = AppThemeColors.of(context);
     final isHold = state.isOnHold;
     final isConnected = state.status == CallStatus.connected;
     final statusColor = isHold
         ? _holdColor
-        : (isConnected ? kPendingBubbleColor : kTextSecondary);
+        : (isConnected
+            ? (c.isDark ? kPendingBubbleColor : const Color(0xFF22A06B))
+            : c.textSecondary);
 
     final statusLabel = isHold
         ? 'On hold'
@@ -188,13 +202,15 @@ class _CallOverlayState extends State<CallOverlay> {
             child: Padding(
               padding: const EdgeInsets.fromLTRB(12, 8, 12, 0),
               child: Material(
-                color: _panelColor.withValues(alpha: 0.96),
+                color: (c.isDark ? _panelColor : kLightSurface)
+                    .withValues(alpha: 0.96),
                 shape: RoundedRectangleBorder(
                   borderRadius: BorderRadius.circular(16),
-                  side: const BorderSide(color: kDivider, width: 1),
+                  side: BorderSide(color: c.border, width: 1),
                 ),
                 elevation: 10,
-                shadowColor: Colors.black.withValues(alpha: 0.50),
+                shadowColor: (c.isDark ? Colors.black : const Color(0xFF2C2017))
+                    .withValues(alpha: c.isDark ? 0.50 : 0.18),
                 child: InkWell(
                   borderRadius: BorderRadius.circular(16),
                   onTap: () => CallService.instance.expandCall(),
@@ -221,7 +237,7 @@ class _CallOverlayState extends State<CallOverlay> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: GoogleFonts.josefinSans(
-                                  color: kTextPrimary,
+                                  color: c.textPrimary,
                                   fontSize: 15,
                                   fontWeight: FontWeight.w600,
                                 ),
@@ -244,7 +260,9 @@ class _CallOverlayState extends State<CallOverlay> {
                           icon: state.isMuted
                               ? Icons.mic_off_rounded
                               : Icons.mic_rounded,
-                          color: state.isMuted ? kAccent : kTextPrimary,
+                          color: state.isMuted
+                              ? (c.isDark ? kAccent : kLightAppBar)
+                              : c.textPrimary,
                           size: 20,
                           onTap: () {
                             HapticFeedback.selectionClick();
@@ -285,6 +303,7 @@ class _CallOverlayState extends State<CallOverlay> {
   }
 
   Widget _buildFullScreenCall(CallSessionState state) {
+    final c = AppThemeColors.of(context);
     final isIncoming = state.status == CallStatus.incomingRinging;
     final isConnected = state.status == CallStatus.connected;
 
@@ -301,15 +320,17 @@ class _CallOverlayState extends State<CallOverlay> {
 
     final subtitleColor = state.isOnHold
         ? _holdColor
-        : (isConnected ? kAccentVariant : kTextSecondary);
+        : (isConnected
+            ? (c.isDark ? kAccentVariant : const Color(0xFF22A06B))
+            : c.textSecondary);
 
     return Positioned.fill(
       child: Material(
-        color: kBackground,
+        color: c.background,
         child: Stack(
           fit: StackFit.expand,
           children: [
-            _buildBackground(state.avatarUrl),
+            _buildBackground(state.avatarUrl, isDark: c.isDark),
             SafeArea(
               child: Center(
                 child: ConstrainedBox(
@@ -325,7 +346,7 @@ class _CallOverlayState extends State<CallOverlay> {
                               _BareIconButton(
                                 icon: Icons.keyboard_arrow_down_rounded,
                                 size: 28,
-                                color: kTextPrimary,
+                                color: c.textPrimary,
                                 onTap: () =>
                                     CallService.instance.minimizeCall(),
                               )
@@ -340,13 +361,13 @@ class _CallOverlayState extends State<CallOverlay> {
                                         ? Icons.groups_rounded
                                         : Icons.lock_outline_rounded,
                                     size: 13,
-                                    color: kTextSecondary,
+                                    color: c.textSecondary,
                                   ),
                                   const SizedBox(width: 6),
                                   Text(
                                     state.isGroup ? 'GROUP CALL' : 'AERA VOICE',
                                     style: GoogleFonts.exo2(
-                                      color: kTextSecondary,
+                                      color: c.textSecondary,
                                       fontSize: 11.5,
                                       fontWeight: FontWeight.w600,
                                       letterSpacing: 1.4,
@@ -359,7 +380,7 @@ class _CallOverlayState extends State<CallOverlay> {
                               _BareIconButton(
                                 icon: Icons.chat_bubble_outline_rounded,
                                 size: 20,
-                                color: kTextPrimary,
+                                color: c.textPrimary,
                                 onTap: () =>
                                     CallService.instance.minimizeCall(),
                               )
@@ -376,7 +397,8 @@ class _CallOverlayState extends State<CallOverlay> {
                         padding: const EdgeInsets.all(5),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(38),
-                          color: kSurface.withValues(alpha: 0.55),
+                          color: (c.isDark ? kSurface : kLightSurface)
+                              .withValues(alpha: c.isDark ? 0.55 : 0.85),
                           border: Border.all(
                             color: kAccent.withValues(alpha: 0.24),
                             width: 1,
@@ -438,16 +460,16 @@ class _CallOverlayState extends State<CallOverlay> {
                         Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
-                            const Icon(
+                            Icon(
                               Icons.mic_off_rounded,
                               size: 14,
-                              color: kTextSecondary,
+                              color: c.textSecondary,
                             ),
                             const SizedBox(width: 5),
                             Text(
                               'Microphone muted',
                               style: GoogleFonts.exo2(
-                                color: kTextSecondary,
+                                color: c.textSecondary,
                                 fontSize: 12.5,
                               ),
                             ),
@@ -467,7 +489,8 @@ class _CallOverlayState extends State<CallOverlay> {
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
                             style: GoogleFonts.exo2(
-                              color: kTextHint.withValues(alpha: 0.85),
+                              color: (c.isDark ? kTextHint : kLightTextSecondary)
+                                  .withValues(alpha: 0.85),
                               fontSize: 11,
                             ),
                           ),
@@ -496,7 +519,7 @@ class _CallOverlayState extends State<CallOverlay> {
                                       Text(
                                         p.name,
                                         style: GoogleFonts.josefinSans(
-                                          color: kTextPrimary,
+                                          color: c.textPrimary,
                                           fontSize: 13.5,
                                         ),
                                       ),
@@ -529,6 +552,7 @@ class _CallOverlayState extends State<CallOverlay> {
   }
 
   Widget _buildIncomingControls() {
+    final c = AppThemeColors.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -542,9 +566,10 @@ class _CallOverlayState extends State<CallOverlay> {
             child: Container(
               width: double.infinity,
               decoration: BoxDecoration(
-                color: _panelColor.withValues(alpha: 0.96),
+                color: (c.isDark ? _panelColor : kLightSurface)
+                    .withValues(alpha: 0.96),
                 borderRadius: BorderRadius.circular(18),
-                border: Border.all(color: kDivider, width: 1),
+                border: Border.all(color: c.border, width: 1),
               ),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
@@ -556,7 +581,7 @@ class _CallOverlayState extends State<CallOverlay> {
                         Text(
                           'Reply with message',
                           style: GoogleFonts.exo2(
-                            color: kTextSecondary,
+                            color: c.textSecondary,
                             fontSize: 12,
                             fontWeight: FontWeight.w500,
                           ),
@@ -565,7 +590,7 @@ class _CallOverlayState extends State<CallOverlay> {
                         _BareIconButton(
                           icon: Icons.close_rounded,
                           size: 18,
-                          color: kTextSecondary,
+                          color: c.textSecondary,
                           tapSize: 30,
                           onTap: () =>
                               setState(() => _showQuickReplies = false),
@@ -575,11 +600,11 @@ class _CallOverlayState extends State<CallOverlay> {
                   ),
                   for (var i = 0; i < _quickReplies.length; i++) ...[
                     if (i > 0)
-                      const Divider(
+                      Divider(
                         height: 1,
                         indent: 16,
                         endIndent: 16,
-                        color: kDivider,
+                        color: c.divider,
                       ),
                     InkWell(
                       onTap: () {
@@ -604,15 +629,15 @@ class _CallOverlayState extends State<CallOverlay> {
                               child: Text(
                                 _quickReplies[i],
                                 style: GoogleFonts.exo2(
-                                  color: kTextPrimary,
+                                  color: c.textPrimary,
                                   fontSize: 14,
                                 ),
                               ),
                             ),
-                            const Icon(
+                            Icon(
                               Icons.arrow_forward_rounded,
                               size: 16,
-                              color: kTextHint,
+                              color: c.textSecondary,
                             ),
                           ],
                         ),
@@ -630,11 +655,12 @@ class _CallOverlayState extends State<CallOverlay> {
           padding: const EdgeInsets.only(bottom: 18),
           child: Material(
             color: _showQuickReplies
-                ? kAccent
-                : kSurface.withValues(alpha: 0.78),
+                ? c.buttonBg
+                : (c.isDark ? kSurface : kLightSurface)
+                    .withValues(alpha: c.isDark ? 0.78 : 0.92),
             shape: StadiumBorder(
               side: BorderSide(
-                color: _showQuickReplies ? Colors.transparent : kInputBorder,
+                color: _showQuickReplies ? Colors.transparent : c.border,
               ),
             ),
             child: InkWell(
@@ -654,13 +680,13 @@ class _CallOverlayState extends State<CallOverlay> {
                     Icon(
                       Icons.chat_bubble_rounded,
                       size: 13,
-                      color: _showQuickReplies ? kBackground : kTextPrimary,
+                      color: _showQuickReplies ? c.buttonFg : c.textPrimary,
                     ),
                     const SizedBox(width: 6),
                     Text(
                       'Message',
                       style: GoogleFonts.exo2(
-                        color: _showQuickReplies ? kBackground : kTextPrimary,
+                        color: _showQuickReplies ? c.buttonFg : c.textPrimary,
                         fontSize: 12.5,
                         fontWeight: FontWeight.w600,
                       ),
@@ -708,7 +734,9 @@ class _CallOverlayState extends State<CallOverlay> {
   }
 
   Widget _buildActiveControls(CallSessionState state) {
-    final tileBg = kSurface.withValues(alpha: 0.78);
+    final c = AppThemeColors.of(context);
+    final tileBg = (c.isDark ? kSurface : kLightSurface)
+        .withValues(alpha: c.isDark ? 0.78 : 0.90);
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -720,9 +748,9 @@ class _CallOverlayState extends State<CallOverlay> {
               child: _ControlTile(
                 icon: state.isMuted ? Icons.mic_off_rounded : Icons.mic_rounded,
                 label: 'Mute',
-                bgColor: state.isMuted ? kTextPrimary : tileBg,
-                borderColor: state.isMuted ? Colors.transparent : kInputBorder,
-                fgColor: state.isMuted ? kBackground : kTextPrimary,
+                bgColor: state.isMuted ? c.buttonBg : tileBg,
+                borderColor: state.isMuted ? Colors.transparent : c.border,
+                fgColor: state.isMuted ? c.buttonFg : c.textPrimary,
                 onTap: () {
                   HapticFeedback.selectionClick();
                   CallService.instance.toggleMute();
@@ -737,10 +765,10 @@ class _CallOverlayState extends State<CallOverlay> {
                       ? Icons.volume_up_rounded
                       : Icons.volume_down_rounded,
                   label: 'Speaker',
-                  bgColor: state.isSpeakerOn ? kTextPrimary : tileBg,
+                  bgColor: state.isSpeakerOn ? c.buttonBg : tileBg,
                   borderColor:
-                      state.isSpeakerOn ? Colors.transparent : kInputBorder,
-                  fgColor: state.isSpeakerOn ? kBackground : kTextPrimary,
+                      state.isSpeakerOn ? Colors.transparent : c.border,
+                  fgColor: state.isSpeakerOn ? c.buttonFg : c.textPrimary,
                   onTap: () {
                     HapticFeedback.selectionClick();
                     CallService.instance.toggleSpeaker();
@@ -757,8 +785,10 @@ class _CallOverlayState extends State<CallOverlay> {
                 label: state.isOnHold ? 'Resume' : 'Hold',
                 bgColor: state.isOnHold ? _holdColor : tileBg,
                 borderColor:
-                    state.isOnHold ? Colors.transparent : kInputBorder,
-                fgColor: state.isOnHold ? kBackground : kTextPrimary,
+                    state.isOnHold ? Colors.transparent : c.border,
+                fgColor: state.isOnHold
+                    ? (c.isDark ? kBackground : Colors.white)
+                    : c.textPrimary,
                 onTap: () {
                   HapticFeedback.selectionClick();
                   CallService.instance.toggleHold();
@@ -771,8 +801,8 @@ class _CallOverlayState extends State<CallOverlay> {
                 icon: Icons.chat_bubble_outline_rounded,
                 label: 'Chat',
                 bgColor: tileBg,
-                borderColor: kInputBorder,
-                fgColor: kTextPrimary,
+                borderColor: c.border,
+                fgColor: c.textPrimary,
                 onTap: () {
                   HapticFeedback.selectionClick();
                   CallService.instance.minimizeCall();

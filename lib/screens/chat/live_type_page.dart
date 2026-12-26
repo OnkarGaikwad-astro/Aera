@@ -774,11 +774,19 @@ class _LiveTypePageState extends State<LiveTypePage>
     final c = AppThemeColors.of(context);
     final peerList = _peers.values.toList();
     final peerCount = peerList.length;
+    final hasLiveWall = AppState.instance
+        .getEffectiveLiveBackground(widget.chatId)
+        .isNotEmpty;
+    final appBarFg = (c.isDark || hasLiveWall) ? Colors.white : c.textPrimary;
+    final appBarSubFg = (c.isDark || hasLiveWall)
+        ? Colors.white.withValues(alpha: 0.78)
+        : c.textSecondary;
 
     return Scaffold(
       extendBodyBehindAppBar: true,
       appBar: AppBar(
         backgroundColor: Colors.transparent,
+        foregroundColor: appBarFg,
         elevation: 0,
         scrolledUnderElevation: 0,
         titleSpacing: 0,
@@ -788,10 +796,12 @@ class _LiveTypePageState extends State<LiveTypePage>
               width: 38,
               height: 38,
               decoration: BoxDecoration(
-                color: c.isDark ? kPrimary : const Color(0xFFE7EEF9),
+                color: c.isDark ? kPrimary : c.surface,
                 borderRadius: BorderRadius.circular(11),
                 border: Border.all(
-                  color: c.isDark ? kDivider : c.border,
+                  color: hasLiveWall
+                      ? Colors.white.withValues(alpha: 0.25)
+                      : c.border,
                   width: 1,
                 ),
               ),
@@ -815,7 +825,12 @@ class _LiveTypePageState extends State<LiveTypePage>
                     style: GoogleFonts.josefinSans(
                       fontSize: 16,
                       fontWeight: FontWeight.w600,
-                      color: c.textPrimary,
+                      color: appBarFg,
+                      shadows: hasLiveWall
+                          ? const [
+                              Shadow(color: Color(0xAA000000), blurRadius: 8),
+                            ]
+                          : null,
                     ),
                   ),
                   Row(
@@ -841,7 +856,15 @@ class _LiveTypePageState extends State<LiveTypePage>
                                 : 'Waiting for ${widget.isGroup ? 'others' : widget.title}…'),
                         style: GoogleFonts.exo2(
                           fontSize: 11.5,
-                          color: c.textSecondary,
+                          color: appBarSubFg,
+                          shadows: hasLiveWall
+                              ? const [
+                                  Shadow(
+                                    color: Color(0x99000000),
+                                    blurRadius: 6,
+                                  ),
+                                ]
+                              : null,
                         ),
                       ),
                     ],
@@ -1286,15 +1309,20 @@ class _LiveTypePageState extends State<LiveTypePage>
         Row(
           children: [
             Expanded(child: Divider(color: c.divider, height: 1)),
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 3),
+              decoration: BoxDecoration(
+                color: c.surface.withValues(alpha: 0.88),
+                borderRadius: BorderRadius.circular(12),
+                border: Border.all(color: c.border.withValues(alpha: 0.7)),
+              ),
               child: Row(
                 mainAxisSize: MainAxisSize.min,
                 children: [
                   Icon(
                     Icons.sync_alt_rounded,
-                    size: 14,
-                    color: c.isDark ? kAccent : kPrimaryVariant,
+                    size: 13,
+                    color: c.isDark ? kAccent : c.buttonBg,
                   ),
                   const SizedBox(width: 5),
                   Text(
@@ -1450,7 +1478,7 @@ class _SendToChatChip extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AppThemeColors.of(context);
     final bg = enabled
-        ? (c.isDark ? kAccent : kPrimaryVariant)
+        ? (c.isDark ? kAccent : c.buttonBg)
         : c.border.withValues(alpha: 0.45);
     final fg = enabled
         ? (c.isDark ? kBackground : Colors.white)
@@ -1512,9 +1540,7 @@ class _ModeTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final c = AppThemeColors.of(context);
     return Material(
-      color: selected
-          ? (c.isDark ? kPrimaryVariant : kPrimary)
-          : Colors.transparent,
+      color: selected ? c.buttonBg : Colors.transparent,
       borderRadius: BorderRadius.circular(10),
       child: InkWell(
         borderRadius: BorderRadius.circular(10),
@@ -1527,7 +1553,7 @@ class _ModeTab extends StatelessWidget {
               Icon(
                 icon,
                 size: 16,
-                color: selected ? Colors.white : c.textSecondary,
+                color: selected ? c.buttonFg : c.textSecondary,
               ),
               const SizedBox(width: 7),
               Text(

@@ -330,9 +330,9 @@ class ScheduledMessagesInChat extends StatelessWidget {
                         opacity: 0.84,
                         child: Container(
                           padding: const EdgeInsets.fromLTRB(13, 9, 12, 7),
-                          decoration: const BoxDecoration(
-                            color: kSentBubbleColor,
-                            borderRadius: BorderRadius.only(
+                          decoration: BoxDecoration(
+                            color: AppThemeColors.of(context).sentBubble,
+                            borderRadius: const BorderRadius.only(
                               topLeft: Radius.circular(14),
                               topRight: Radius.circular(14),
                               bottomLeft: Radius.circular(4),

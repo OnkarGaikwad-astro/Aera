@@ -616,9 +616,10 @@ class MessageBubble extends StatelessWidget {
             senderName == 'Aurex AI' ||
             rawMsg.startsWith('Aurex AI\n'));
 
+    final c = AppThemeColors.of(context);
     final bubbleColor = isSentByMe
-        ? kSentBubbleColor
-        : (isAurexAi ? kAurexBubbleColor : kReceivedBubbleColor);
+        ? c.sentBubble
+        : (isAurexAi ? c.aurexBubble : c.receivedBubble);
 
     final bool showGroupSender =
         !isSentByMe && (isGroup || isAurexAi) && !samePrevSender;
@@ -872,16 +873,22 @@ class MessageBubble extends StatelessWidget {
                           ? Icons.lock_rounded
                           : Icons.shield_outlined,
                       size: 13,
-                      color: Colors.black.withValues(alpha: 0.52),
+                      color: c.isAmoled
+                          ? kAmoledTextSecondary
+                          : Colors.black.withValues(alpha: 0.52),
                     ),
                     const SizedBox(width: 5),
                     Flexible(
                       child: _buildHighlightedText(
                         displayMsg,
                         style: GoogleFonts.josefinSans(
-                          color: isVaultLocked
-                              ? Colors.black.withValues(alpha: 0.65)
-                              : Colors.black,
+                          color: c.isAmoled
+                              ? (isVaultLocked
+                                  ? kAmoledTextSecondary
+                                  : kAmoledTextPrimary)
+                              : (isVaultLocked
+                                  ? Colors.black.withValues(alpha: 0.65)
+                                  : Colors.black),
                           fontStyle: isVaultLocked
                               ? FontStyle.italic
                               : FontStyle.normal,
@@ -893,7 +900,9 @@ class MessageBubble extends StatelessWidget {
               else
                 _buildHighlightedText(
                   displayMsg,
-                  style: GoogleFonts.josefinSans(color: Colors.black),
+                  style: GoogleFonts.josefinSans(
+                    color: c.isAmoled ? kAmoledTextPrimary : Colors.black,
+                  ),
                 ),
               if (LinkPreviewService.extractFirstUrl(displayMsg) != null)
                 LinkPreviewCard(

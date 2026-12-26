@@ -33,6 +33,7 @@ class AppState {
   final Set<String> _pendingDeletedKeys = {};
 
   final ValueNotifier<bool> isDark = ValueNotifier<bool>(true);
+  final ValueNotifier<bool> amoledMode = ValueNotifier<bool>(false);
   final ValueNotifier<bool> soundEnabled = ValueNotifier<bool>(true);
   final ValueNotifier<bool> readReceiptsEnabled = ValueNotifier<bool>(true);
   final ValueNotifier<bool> onlineStatusEnabled = ValueNotifier<bool>(true);
@@ -70,6 +71,7 @@ class AppState {
   void loadFromCache() {
     final themeBox = Hive.box(AppConstants.hiveBoxTheme);
     isDark.value = (themeBox.get('isDark') as bool?) ?? true;
+    amoledMode.value = (themeBox.get('amoledMode') as bool?) ?? false;
     soundEnabled.value = (themeBox.get('soundEnabled') as bool?) ?? true;
     readReceiptsEnabled.value =
         (themeBox.get('readReceiptsEnabled') as bool?) ?? true;
@@ -239,6 +241,14 @@ class AppState {
   void setThemeDark(bool dark) {
     isDark.value = dark;
     Hive.box(AppConstants.hiveBoxTheme).put('isDark', dark);
+  }
+
+  void setAmoledMode(bool value) {
+    amoledMode.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('amoledMode', value);
+    if (value && !isDark.value) {
+      setThemeDark(true);
+    }
   }
 
   void toggleTheme() {

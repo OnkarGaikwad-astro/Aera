@@ -75,6 +75,19 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
     }
 
     _initializeHome();
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      final mq = MediaQuery.of(context);
+      final decodeW =
+          (mq.size.width * mq.devicePixelRatio).round().clamp(480, 1440);
+      precacheImage(
+        ResizeImage(
+          const AssetImage('assets/images/planet.jpg'),
+          width: decodeW,
+        ),
+        context,
+      );
+    });
     ShareIntentService.instance.sharedImages.addListener(_onSharedImages);
     if (ShareIntentService.instance.sharedImages.value.isNotEmpty) {
       WidgetsBinding.instance.addPostFrameCallback((_) => _onSharedImages());
@@ -1052,7 +1065,11 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
       floatingActionButton: FloatingActionButton(
         heroTag: 'home_add_fab',
         elevation: 4,
-        backgroundColor: isDark ? kSentMessage : kLightAppBar,
+        backgroundColor: isDark
+            ? (AppState.instance.amoledMode.value
+                ? kAmoledButtonBg
+                : kSentMessage)
+            : kLightAppBar,
         foregroundColor: isDark ? Colors.white : const Color(0xFFFAF6F0),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
@@ -1112,7 +1129,11 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
             ),
           ),
         ),
-        backgroundColor: isDark ? kSentMessage : kLightAppBar,
+        backgroundColor: isDark
+            ? (AppState.instance.amoledMode.value
+                ? kAmoledAppBar
+                : kSentMessage)
+            : kLightAppBar,
         foregroundColor: isDark ? Colors.white : const Color(0xFFFAF6F0),
         centerTitle: true,
         elevation: 0,
@@ -1125,7 +1146,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
             style: GoogleFonts.moiraiOne(
               letterSpacing: 6,
               fontSize: 27,
-              fontWeight: FontWeight.w500,
+              fontWeight: FontWeight.w700,
               color: isDark ? Colors.white : const Color(0xFFFAF6F0),
             ),
           ),
@@ -1561,10 +1582,8 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                                                         borderRadius:
                                                             BorderRadius
                                                                 .circular(14),
-                                                        borderSide:
-                                                            const BorderSide(
-                                                          color:
-                                                              kPrimaryVariant,
+                                                        borderSide: BorderSide(
+                                                          color: c.buttonBg,
                                                           width: 1.3,
                                                         ),
                                                       ),
@@ -1604,7 +1623,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                                                                       .w500,
                                                               color: _filterIndex ==
                                                                       entry.$1
-                                                                  ? Colors.white
+                                                                  ? c.buttonFg
                                                                   : c.textSecondary,
                                                             ),
                                                           ),
@@ -1612,14 +1631,16 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                                                               _filterIndex ==
                                                                   entry.$1,
                                                           selectedColor:
-                                                              kPrimaryVariant,
+                                                              c.buttonBg,
+                                                          checkmarkColor:
+                                                              c.buttonFg,
                                                           backgroundColor:
                                                               c.surface,
                                                           side: BorderSide(
                                                             color:
                                                                 _filterIndex ==
                                                                         entry.$1
-                                                                    ? kPrimaryVariant
+                                                                    ? c.buttonBg
                                                                     : c.border,
                                                           ),
                                                           shape:

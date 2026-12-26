@@ -337,7 +337,7 @@ class _GroupInfoPageState extends State<GroupInfoPage> {
         .toList();
 
     return Scaffold(
-      backgroundColor: c.isDark ? kBackground : kLightBackground,
+      backgroundColor: c.background,
       appBar: AppBar(
         backgroundColor: c.appBar,
         foregroundColor: Colors.white,

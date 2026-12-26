@@ -169,7 +169,7 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Scaffold(
-        backgroundColor: c.isDark ? kBackground : kLightBackground,
+        backgroundColor: c.background,
         appBar: AppBar(
           backgroundColor: c.appBar,
           foregroundColor: Colors.white,

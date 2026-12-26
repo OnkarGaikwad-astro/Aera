@@ -169,7 +169,7 @@ class _AddContactPageState extends State<AddContactPage> {
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Scaffold(
-        backgroundColor: c.isDark ? kBackground : kLightBackground,
+        backgroundColor: c.background,
         appBar: AppBar(
           backgroundColor: c.appBar,
           foregroundColor: Colors.white,

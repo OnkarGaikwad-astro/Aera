@@ -425,14 +425,18 @@ class ChatInputBar extends StatelessWidget {
                           }
                         : null,
                     textAlignVertical: TextAlignVertical.center,
-                    style: GoogleFonts.josefinSans(color: Colors.black),
-                    cursorColor: Colors.teal,
+                    style: GoogleFonts.josefinSans(
+                      color: c.isAmoled ? kAmoledTextPrimary : Colors.black,
+                    ),
+                    cursorColor: c.isAmoled ? kAccent : Colors.teal,
                     decoration: InputDecoration(
                       isDense: true,
                       prefixIcon: (showMediaAndMention || onPickImage != null)
                           ? IconButton(
                               icon: const Icon(Icons.wallpaper_rounded),
-                              color: Colors.black,
+                              color: c.isAmoled
+                                  ? kAmoledTextSecondary
+                                  : Colors.black,
                               iconSize: 23,
                               onPressed: onPickImage,
                             )
@@ -440,7 +444,9 @@ class ChatInputBar extends StatelessWidget {
                       suffixIcon: (showMediaAndMention && onInsertMention != null)
                           ? IconButton(
                               icon: const Icon(Icons.alternate_email_rounded),
-                              color: Colors.black,
+                              color: c.isAmoled
+                                  ? kAmoledTextSecondary
+                                  : Colors.black,
                               iconSize: 23,
                               onPressed: onInsertMention,
                             )
@@ -449,11 +455,15 @@ class ChatInputBar extends StatelessWidget {
                       hintStyle: GoogleFonts.josefinSans(
                         letterSpacing: 1.5,
                         fontSize: 13,
-                        color: Colors.black,
+                        color: c.isAmoled
+                            ? kAmoledTextSecondary
+                            : Colors.black,
                       ),
                       filled: true,
                       fillColor: c.isDark
-                          ? const Color.fromARGB(189, 143, 167, 200)
+                          ? (c.isAmoled
+                              ? const Color(0xFF161616)
+                              : const Color.fromARGB(189, 143, 167, 200))
                           : const Color(0xFFF3ECE0).withValues(alpha: 0.94),
                       disabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(15),
@@ -498,7 +508,9 @@ class ChatInputBar extends StatelessWidget {
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(25),
                     color: c.isDark
-                        ? const Color.fromARGB(255, 59, 148, 181)
+                        ? (c.isAmoled
+                            ? kAmoledButtonBg
+                            : const Color.fromARGB(255, 59, 148, 181))
                         : kLightAppBar,
                   ),
                   child: IconButton(

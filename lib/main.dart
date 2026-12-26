@@ -206,7 +206,10 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
 
     return ValueListenableBuilder<bool>(
       valueListenable: AppState.instance.isDark,
-      builder: (_, isDark, _) {
+      builder: (_, isDark, _) => ValueListenableBuilder<bool>(
+        valueListenable: AppState.instance.amoledMode,
+        builder: (_, amoled, _) {
+        final useAmoled = isDark && amoled;
         return MaterialApp(
           navigatorKey: navigatorKey,
           debugShowCheckedModeBanner: false,
@@ -264,7 +267,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             pageTransitionsTheme: pageTransitions,
             snackBarTheme: SnackBarThemeData(
               behavior: SnackBarBehavior.floating,
-              backgroundColor: const Color(0xFF2F241C),
+              backgroundColor: const Color(0xFF5E4B3C),
               contentTextStyle: GoogleFonts.outfit(color: const Color(0xFFFAF6F0)),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
@@ -275,24 +278,32 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             ),
           ),
           darkTheme: ThemeData.dark().copyWith(
-            scaffoldBackgroundColor: kBackground,
-            appBarTheme: const AppBarTheme(
-              backgroundColor: kSentMessage,
+            scaffoldBackgroundColor:
+                useAmoled ? kAmoledBackground : kBackground,
+            appBarTheme: AppBarTheme(
+              backgroundColor: useAmoled ? kAmoledAppBar : kSentMessage,
               foregroundColor: Colors.white,
               elevation: 0,
               scrolledUnderElevation: 0,
               surfaceTintColor: Colors.transparent,
             ),
             textTheme: GoogleFonts.outfitTextTheme(ThemeData.dark().textTheme)
-                .apply(bodyColor: kTextPrimary, displayColor: kTextPrimary),
+                .apply(
+                  bodyColor: useAmoled ? kAmoledTextPrimary : kTextPrimary,
+                  displayColor: useAmoled ? kAmoledTextPrimary : kTextPrimary,
+                ),
             pageTransitionsTheme: pageTransitions,
             snackBarTheme: SnackBarThemeData(
               behavior: SnackBarBehavior.floating,
-              backgroundColor: kSurface,
-              contentTextStyle: GoogleFonts.outfit(color: kTextPrimary),
+              backgroundColor: useAmoled ? kAmoledSurface : kSurface,
+              contentTextStyle: GoogleFonts.outfit(
+                color: useAmoled ? kAmoledTextPrimary : kTextPrimary,
+              ),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
-                side: const BorderSide(color: kInputBorder),
+                side: BorderSide(
+                  color: useAmoled ? kAmoledBorder : kInputBorder,
+                ),
               ),
             ),
           ),
@@ -339,6 +350,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
               : LoginPage(toggleTheme: AppState.instance.toggleTheme),
         );
       },
+      ),
     );
   }
 }

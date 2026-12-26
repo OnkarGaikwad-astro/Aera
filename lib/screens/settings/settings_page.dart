@@ -752,7 +752,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final pendingSync = SyncQueueService.instance.pendingCount;
 
     return Scaffold(
-      backgroundColor: c.isDark ? kBackground : kLightBackground,
+      backgroundColor: c.background,
       appBar: AppBar(
         backgroundColor: c.appBar,
         foregroundColor: Colors.white,
@@ -908,6 +908,17 @@ class _SettingsPageState extends State<SettingsPage> {
                   subtitle: 'Use cosmic dark theme',
                   value: dark,
                   onChanged: (val) => AppState.instance.setThemeDark(val),
+                ),
+              ),
+              const _GroupDivider(),
+              ValueListenableBuilder<bool>(
+                valueListenable: AppState.instance.amoledMode,
+                builder: (_, amoled, _) => _SwitchSettingTile(
+                  icon: Icons.contrast_rounded,
+                  title: 'AMOLED Pure Black',
+                  subtitle: 'True #000000 pitch-black surfaces for OLED',
+                  value: amoled,
+                  onChanged: AppState.instance.setAmoledMode,
                 ),
               ),
               const _GroupDivider(),

@@ -453,7 +453,7 @@ class ContactTile extends StatelessWidget {
         final timeText = _lastMessageTime(allChats);
 
         final tileColor = c.isDark
-            ? kPrimary.withValues(alpha: 0.78)
+            ? (c.isAmoled ? kAmoledSurface : kPrimary.withValues(alpha: 0.78))
             : kLightSurface;
 
         return Padding(

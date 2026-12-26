@@ -159,7 +159,7 @@ class _ContactInfoPageState extends State<ContactInfoPage> {
         .toList();
 
     return Scaffold(
-      backgroundColor: c.isDark ? kBackground : kLightBackground,
+      backgroundColor: c.background,
       appBar: AppBar(
         backgroundColor: c.appBar,
         foregroundColor: Colors.white,

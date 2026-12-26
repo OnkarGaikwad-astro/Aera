@@ -117,11 +117,16 @@ class _WallpaperBackgroundState extends State<WallpaperBackground> {
 
     _syncBytes(val);
 
+    final mq = MediaQuery.of(context);
+    final decodeW = (mq.size.width * mq.devicePixelRatio).round().clamp(480, 1440);
+
     Widget? bgImage;
     if (val.startsWith('asset:')) {
       bgImage = Image.asset(
         val.substring(6),
         fit: BoxFit.cover,
+        gaplessPlayback: true,
+        cacheWidth: decodeW,
         errorBuilder: (_, _, _) => const SizedBox.shrink(),
       );
     } else if (_cachedBytes != null) {
@@ -129,6 +134,7 @@ class _WallpaperBackgroundState extends State<WallpaperBackground> {
         _cachedBytes!,
         fit: BoxFit.cover,
         gaplessPlayback: true,
+        cacheWidth: decodeW,
         errorBuilder: (_, _, _) => const SizedBox.shrink(),
       );
     }
@@ -137,12 +143,17 @@ class _WallpaperBackgroundState extends State<WallpaperBackground> {
 
     // Anchor the wallpaper to full viewport height so opening the keyboard
     // never causes BoxFit.cover to rescale/zoom the image.
-    final fullHeight = MediaQuery.sizeOf(context).height;
+    final fullHeight = mq.size.height;
 
     return ClipRect(
       child: Stack(
         fit: StackFit.expand,
         children: [
+          Positioned.fill(
+            child: ColoredBox(
+              color: isDark ? const Color(0xFF070A14) : const Color(0xFF141926),
+            ),
+          ),
           Positioned(
             top: 0,
             left: 0,

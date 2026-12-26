@@ -12,6 +12,8 @@ import 'package:aera/widgets/chat/chat_date_separator.dart';
 import 'package:aera/widgets/chat/chat_input_bar.dart';
 import 'package:aera/widgets/chat/message_bubble.dart';
 import 'package:aera/widgets/chat/typing_indicator.dart';
+import 'package:aera/widgets/common/wallpaper_background.dart';
+import 'package:aera/widgets/common/wallpaper_picker_sheet.dart';
 import 'package:aera/widgets/message_tile.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -412,6 +414,247 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
     );
   }
 
+  String get _customChatbotBg =>
+      AppState.instance.chatBackgrounds.value['__chatbot__'] ?? '';
+
+  void _showAurexInfoSheet() {
+    HapticFeedback.selectionClick();
+    final c = AppThemeColors.of(context);
+    final isDark = c.isDark;
+    final accent = isDark ? kAccent : const Color(0xFFB5935A);
+    final msgCount = AppState.instance.getChatMessages(_chatId).length;
+    final memOn = AppState.instance.aiContextEnabled.value;
+    final memDepth = AppState.instance.aiContextDepth.value;
+    final hasCustomBg = _customChatbotBg.isNotEmpty;
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 12, 20, 22),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Container(
+                width: 38,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: c.border,
+                  borderRadius: BorderRadius.circular(2),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Container(
+                width: 64,
+                height: 64,
+                padding: const EdgeInsets.all(10),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(18),
+                  border: Border.all(
+                    color: accent.withValues(alpha: 0.8),
+                    width: 1.5,
+                  ),
+                  boxShadow: [
+                    BoxShadow(
+                      color: accent.withValues(alpha: 0.24),
+                      blurRadius: 18,
+                      offset: const Offset(0, 6),
+                    ),
+                  ],
+                ),
+                child: Image.asset(
+                  'assets/images/ai.png',
+                  fit: BoxFit.contain,
+                ),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                'Aurex !',
+                style: GoogleFonts.moiraiOne(
+                  fontSize: 26,
+                  letterSpacing: 3.5,
+                  fontWeight: FontWeight.w700,
+                  color: c.textPrimary,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                'Built by Astro • Powered by Gemini 2.5 Flash',
+                style: GoogleFonts.spaceGrotesk(
+                  fontSize: 12,
+                  color: c.textSecondary,
+                ),
+              ),
+              const SizedBox(height: 18),
+              Row(
+                children: [
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      decoration: BoxDecoration(
+                        color: c.inputBg,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: c.border, width: 0.8),
+                      ),
+                      child: Column(
+                        children: [
+                          Text(
+                            '$msgCount',
+                            style: GoogleFonts.spaceGrotesk(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: c.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Messages',
+                            style: GoogleFonts.josefinSans(
+                              fontSize: 11.5,
+                              color: c.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      decoration: BoxDecoration(
+                        color: c.inputBg,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: c.border, width: 0.8),
+                      ),
+                      child: Column(
+                        children: [
+                          Text(
+                            memOn ? '$memDepth msgs' : 'Off',
+                            style: GoogleFonts.spaceGrotesk(
+                              fontSize: 17,
+                              fontWeight: FontWeight.w700,
+                              color: c.textPrimary,
+                            ),
+                          ),
+                          const SizedBox(height: 2),
+                          Text(
+                            'Memory',
+                            style: GoogleFonts.josefinSans(
+                              fontSize: 11.5,
+                              color: c.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(vertical: 12),
+                      decoration: BoxDecoration(
+                        color: c.inputBg,
+                        borderRadius: BorderRadius.circular(14),
+                        border: Border.all(color: c.border, width: 0.8),
+                      ),
+                      child: Column(
+                        children: [
+                          Icon(
+                            Icons.remove_red_eye_outlined,
+                            size: 19,
+                            color: accent,
+                          ),
+                          const SizedBox(height: 3),
+                          Text(
+                            'Vision',
+                            style: GoogleFonts.josefinSans(
+                              fontSize: 11.5,
+                              color: c.textSecondary,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 16),
+              Row(
+                children: [
+                  Expanded(
+                    child: ElevatedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(sheetCtx);
+                        showWallpaperPickerSheet(
+                          context,
+                          title: 'Aurex Wallpaper',
+                          currentValue: _customChatbotBg,
+                          onSelected: (val) => AppState.instance
+                              .setChatBackground('__chatbot__', val),
+                        );
+                      },
+                      style: ElevatedButton.styleFrom(
+                        backgroundColor: c.buttonBg,
+                        foregroundColor: c.buttonFg,
+                        elevation: 0,
+                        padding: const EdgeInsets.symmetric(vertical: 12),
+                        shape: RoundedRectangleBorder(
+                          borderRadius: BorderRadius.circular(14),
+                        ),
+                      ),
+                      icon: const Icon(Icons.wallpaper_rounded, size: 18),
+                      label: Text(
+                        'Wallpaper',
+                        style: GoogleFonts.josefinSans(
+                          fontWeight: FontWeight.w600,
+                          fontSize: 14,
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (hasCustomBg) ...[
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: OutlinedButton.icon(
+                        onPressed: () {
+                          AppState.instance
+                              .setChatBackground('__chatbot__', '');
+                          Navigator.pop(sheetCtx);
+                        },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: c.textPrimary,
+                          side: BorderSide(color: c.border),
+                          padding: const EdgeInsets.symmetric(vertical: 12),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        icon: const Icon(Icons.auto_awesome_outlined, size: 17),
+                        label: Text(
+                          'Glow Canvas',
+                          style: GoogleFonts.josefinSans(
+                            fontWeight: FontWeight.w600,
+                            fontSize: 14,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final c = AppThemeColors.of(context);
@@ -427,6 +670,7 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
       child: GestureDetector(
         onTap: () => FocusScope.of(context).unfocus(),
         child: Scaffold(
+          extendBodyBehindAppBar: true,
           resizeToAvoidBottomInset: true,
           appBar: _selectionMode
               ? AppBar(
@@ -468,70 +712,157 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
                 )
               : AppBar(
           automaticallyImplyLeading: !widget.embedded,
-          leading: widget.embedded
-              ? null
-              : IconButton(
+          centerTitle: true,
+          leadingWidth: widget.embedded ? 58 : 92,
+          leading: Row(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              if (!widget.embedded)
+                IconButton(
+                  padding: EdgeInsets.zero,
+                  constraints: const BoxConstraints(minWidth: 38, minHeight: 38),
                   onPressed: () {
                     HapticFeedback.selectionClick();
                     Navigator.pop(context);
                   },
-                  icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
-                ),
-          leadingWidth: widget.embedded ? 12 : 36,
-          backgroundColor: isDark ? kSentMessage : kLightAppBar,
-          foregroundColor: Colors.white,
-          elevation: 0,
-          scrolledUnderElevation: 0,
-          bottom: appBarDivider(context),
-          title: Row(
-            children: [
+                  icon: Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    size: 19,
+                    color: (isDark || _customChatbotBg.isNotEmpty)
+                        ? Colors.white
+                        : const Color(0xFF231A13),
+                    shadows: _customChatbotBg.isNotEmpty
+                        ? const [
+                            Shadow(color: Color(0xAA000000), blurRadius: 8),
+                          ]
+                        : null,
+                  ),
+                )
+              else
+                const SizedBox(width: 12),
               Hero(
                 tag: 'chatbot',
                 child: Container(
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(10),
+                    borderRadius: BorderRadius.circular(12),
                     color: Colors.white,
+                    border: Border.all(
+                      color: isDark
+                          ? kAccent.withValues(alpha: 0.72)
+                          : const Color(0xFFB5935A).withValues(alpha: 0.85),
+                      width: 1.5,
+                    ),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.18),
+                        blurRadius: 8,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
                   ),
                   height: 38,
                   width: 38,
-                  padding: const EdgeInsets.all(3),
-                  child: Image.asset('assets/images/ai.png', fit: BoxFit.cover),
+                  padding: const EdgeInsets.all(4),
+                  child: Image.asset(
+                    'assets/images/ai.png',
+                    fit: BoxFit.contain,
+                  ),
                 ),
               ),
-              const SizedBox(width: 12),
-              Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisAlignment: MainAxisAlignment.center,
-                children: [
-                  Text(
-                    'Aurex',
-                    style: GoogleFonts.moiraiOne(
-                      fontSize: 24,
-                      letterSpacing: 4,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.white,
+            ],
+          ),
+          backgroundColor: Colors.transparent,
+          foregroundColor: (isDark || _customChatbotBg.isNotEmpty)
+              ? Colors.white
+              : const Color(0xFF231A13),
+          elevation: 0,
+          scrolledUnderElevation: 0,
+          flexibleSpace: ValueListenableBuilder<Map<String, String>>(
+            valueListenable: AppState.instance.chatBackgrounds,
+            builder: (_, _, _) {
+              final hasWall = _customChatbotBg.isNotEmpty;
+              if (!hasWall) {
+                return Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: const [0.0, 0.72, 1.0],
+                      colors: isDark
+                          ? [
+                              kBackground.withValues(alpha: 0.94),
+                              kBackground.withValues(alpha: 0.76),
+                              kBackground.withValues(alpha: 0.0),
+                            ]
+                          : [
+                              kLightBackground.withValues(alpha: 0.96),
+                              kLightBackground.withValues(alpha: 0.78),
+                              kLightBackground.withValues(alpha: 0.0),
+                            ],
                     ),
                   ),
-                  AnimatedSwitcher(
-                    duration: const Duration(milliseconds: 180),
-                    child: _botTyping
-                        ? const AppBarTypingText(
-                            key: ValueKey('ai_typing'),
-                            text: 'Thinking',
-                          )
-                        : Text(
-                            'AI Assistant • Online',
-                            key: const ValueKey('ai_status'),
-                            style: GoogleFonts.spaceGrotesk(
-                              fontSize: 11,
-                              color: Colors.white70,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
+                );
+              }
+              return IgnorePointer(
+                child: OverflowBox(
+                  alignment: Alignment.topCenter,
+                  maxHeight:
+                      MediaQuery.paddingOf(context).top + kToolbarHeight + 28,
+                  child: SizedBox(
+                    width: double.infinity,
+                    height:
+                        MediaQuery.paddingOf(context).top + kToolbarHeight + 28,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          stops: const [0.0, 0.42, 0.74, 1.0],
+                          colors: [
+                            Colors.black.withValues(alpha: 0.56),
+                            Colors.black.withValues(alpha: 0.30),
+                            Colors.black.withValues(alpha: 0.08),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
                   ),
-                ],
-              ),
-            ],
+                ),
+              );
+            },
+          ),
+          title: GestureDetector(
+            onTap: _showAurexInfoSheet,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  'Aurex !',
+                  style: GoogleFonts.moiraiOne(
+                    fontSize: 25,
+                    letterSpacing: 3.5,
+                    fontWeight: FontWeight.w700,
+                    color: (isDark || _customChatbotBg.isNotEmpty)
+                        ? Colors.white
+                        : const Color(0xFF231A13),
+                    shadows: _customChatbotBg.isNotEmpty
+                        ? const [
+                            Shadow(color: Color(0xAA000000), blurRadius: 8),
+                          ]
+                        : null,
+                  ),
+                ),
+                if (_botTyping)
+                  const Padding(
+                    padding: EdgeInsets.only(top: 1),
+                    child: AppBarTypingText(
+                      key: ValueKey('ai_typing'),
+                      text: 'Thinking',
+                    ),
+                  ),
+              ],
+            ),
           ),
           actions: [
             PopupMenuButton<String>(
@@ -547,7 +878,16 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
                 duration: Duration(milliseconds: 140),
               ),
               onSelected: (value) async {
-                if (value == 'select') {
+                if (value == 'wallpaper') {
+                  showWallpaperPickerSheet(
+                    context,
+                    title: 'Aurex Wallpaper',
+                    currentValue: AppState.instance
+                        .getEffectiveChatBackground('__chatbot__'),
+                    onSelected: (val) =>
+                        AppState.instance.setChatBackground('__chatbot__', val),
+                  );
+                } else if (value == 'select') {
                   _enterSelectionMode();
                 } else if (value == 'sync') {
                   await _syncNewMessages();
@@ -557,6 +897,26 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
                 }
               },
               itemBuilder: (_) => [
+                PopupMenuItem(
+                  value: 'wallpaper',
+                  child: Row(
+                    children: [
+                      Icon(
+                        Icons.wallpaper_rounded,
+                        size: 18,
+                        color: c.textPrimary,
+                      ),
+                      const SizedBox(width: 10),
+                      Text(
+                        'Chat Wallpaper',
+                        style: GoogleFonts.josefinSans(
+                          color: c.textPrimary,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
                 PopupMenuItem(
                   value: 'select',
                   child: Row(
@@ -622,89 +982,225 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
             ),
           ],
         ),
-        body: ValueListenableBuilder<Map<String, dynamic>>(
-          valueListenable: AppState.instance.allChats,
+        body: ValueListenableBuilder<Map<String, String>>(
+          valueListenable: AppState.instance.chatBackgrounds,
+          builder: (_, _, _) => WallpaperBackground(
+            value: _customChatbotBg,
+            scrimOpacity: 0.42,
+            child: ValueListenableBuilder<Map<String, dynamic>>(
+              valueListenable: AppState.instance.allChats,
           builder: (_, _, _) {
             final messages = AppState.instance.getChatMessages(_chatId);
 
-            return Stack(
+            final hasWall = _customChatbotBg.isNotEmpty;
+            final accent = isDark ? kAccent : const Color(0xFFB5935A);
+            final emptyTitleColor =
+                (isDark || hasWall) ? Colors.white : c.textPrimary;
+            final emptySubColor = (isDark || hasWall)
+                ? Colors.white.withValues(alpha: 0.78)
+                : c.textSecondary;
+
+            return Container(
+              decoration: hasWall
+                  ? null
+                  : BoxDecoration(
+                      gradient: RadialGradient(
+                        center: const Alignment(0, -0.35),
+                        radius: 1.15,
+                        colors: isDark
+                            ? (c.isAmoled
+                                ? const [Color(0xFF0A0F14), Color(0xFF000000)]
+                                : const [Color(0xFF172D58), Color(0xFF070B16)])
+                            : const [Color(0xFFFAF4E8), Color(0xFFE0CFB6)],
+                      ),
+                    ),
+              child: Stack(
               children: [
                 Column(
                   children: [
-                    const SizedBox(height: 12),
+                    SizedBox(
+                      height:
+                          MediaQuery.paddingOf(context).top + kToolbarHeight + 8,
+                    ),
                     Expanded(
                       child: messages.isEmpty
                           ? Center(
                               child: SingleChildScrollView(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 24,
+                                padding: const EdgeInsets.fromLTRB(
+                                  20,
+                                  12,
+                                  20,
+                                  96,
                                 ),
-                                child: Column(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Container(
-                                      width: 64,
-                                      height: 64,
-                                      padding: const EdgeInsets.all(10),
-                                      decoration: BoxDecoration(
-                                        color: Colors.white,
-                                        borderRadius: BorderRadius.circular(18),
-                                        border: Border.all(color: c.border),
-                                      ),
-                                      child: Image.asset(
-                                        'assets/images/ai.png',
-                                        fit: BoxFit.contain,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 14),
-                                    Text(
-                                      'Ask Aurex anything',
-                                      style: GoogleFonts.josefinSans(
-                                        fontSize: 18,
-                                        fontWeight: FontWeight.w600,
-                                        color: c.textPrimary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 4),
-                                    Text(
-                                      'Try one of these to get started',
-                                      style: GoogleFonts.josefinSans(
-                                        fontSize: 13,
-                                        color: c.textSecondary,
-                                      ),
-                                    ),
-                                    const SizedBox(height: 16),
-                                    Wrap(
-                                      alignment: WrapAlignment.center,
-                                      spacing: 8,
-                                      runSpacing: 8,
-                                      children: [
-                                        for (final prompt in const [
-                                          'Explain something cool',
-                                          'Help me draft a message',
-                                          'Give me 3 productivity tips',
-                                          'Tell me a quick fun fact',
-                                        ])
-                                          ActionChip(
-                                            backgroundColor: c.surface,
-                                            side: BorderSide(color: c.border),
-                                            shape: RoundedRectangleBorder(
-                                              borderRadius:
-                                                  BorderRadius.circular(18),
+                                child: ConstrainedBox(
+                                  constraints:
+                                      const BoxConstraints(maxWidth: 420),
+                                  child: Column(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 74,
+                                        height: 74,
+                                        padding: const EdgeInsets.all(12),
+                                        decoration: BoxDecoration(
+                                          color: Colors.white,
+                                          borderRadius:
+                                              BorderRadius.circular(22),
+                                          border: Border.all(
+                                            color:
+                                                accent.withValues(alpha: 0.7),
+                                            width: 1.6,
+                                          ),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: accent.withValues(
+                                                alpha: isDark ? 0.24 : 0.22,
+                                              ),
+                                              blurRadius: 24,
+                                              offset: const Offset(0, 8),
                                             ),
-                                            label: Text(
-                                              prompt,
-                                              style: GoogleFonts.josefinSans(
-                                                fontSize: 12.5,
-                                                color: c.textPrimary,
+                                          ],
+                                        ),
+                                        child: Image.asset(
+                                          'assets/images/ai.png',
+                                          fit: BoxFit.contain,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 18),
+                                      Text(
+                                        'Ask Aurex anything',
+                                        textAlign: TextAlign.center,
+                                        style: GoogleFonts.josefinSans(
+                                          fontSize: 22,
+                                          fontWeight: FontWeight.w700,
+                                          letterSpacing: 0.3,
+                                          color: emptyTitleColor,
+                                          shadows: hasWall
+                                              ? const [
+                                                  Shadow(
+                                                    color: Color(0xAA000000),
+                                                    blurRadius: 8,
+                                                  ),
+                                                ]
+                                              : null,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 5),
+                                      Text(
+                                        'Thoughtful answers, drafts & image analysis',
+                                        textAlign: TextAlign.center,
+                                        style: GoogleFonts.spaceGrotesk(
+                                          fontSize: 12.5,
+                                          color: emptySubColor,
+                                          shadows: hasWall
+                                              ? const [
+                                                  Shadow(
+                                                    color: Color(0x99000000),
+                                                    blurRadius: 6,
+                                                  ),
+                                                ]
+                                              : null,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 24),
+                                      GridView.count(
+                                        crossAxisCount: 2,
+                                        shrinkWrap: true,
+                                        physics:
+                                            const NeverScrollableScrollPhysics(),
+                                        mainAxisSpacing: 10,
+                                        crossAxisSpacing: 10,
+                                        childAspectRatio: 1.85,
+                                        children: [
+                                          for (final item in const [
+                                            (
+                                              icon: Icons
+                                                  .lightbulb_outline_rounded,
+                                              title: 'Spark an idea',
+                                              prompt: 'Explain something cool',
+                                            ),
+                                            (
+                                              icon: Icons.edit_note_rounded,
+                                              title: 'Draft a reply',
+                                              prompt: 'Help me draft a message',
+                                            ),
+                                            (
+                                              icon: Icons.bolt_rounded,
+                                              title: 'Quick tips',
+                                              prompt:
+                                                  'Give me 3 productivity tips',
+                                            ),
+                                            (
+                                              icon: Icons.auto_stories_outlined,
+                                              title: 'Fun fact',
+                                              prompt:
+                                                  'Tell me a quick fun fact',
+                                            ),
+                                          ])
+                                            Material(
+                                              color: c.surface.withValues(
+                                                alpha: hasWall ? 0.90 : 1.0,
+                                              ),
+                                              borderRadius:
+                                                  BorderRadius.circular(16),
+                                              clipBehavior: Clip.antiAlias,
+                                              child: InkWell(
+                                                onTap: () {
+                                                  HapticFeedback
+                                                      .selectionClick();
+                                                  _sendQuickPrompt(item.prompt);
+                                                },
+                                                child: Container(
+                                                  padding: const EdgeInsets
+                                                      .symmetric(
+                                                    horizontal: 12,
+                                                    vertical: 10,
+                                                  ),
+                                                  decoration: BoxDecoration(
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                      16,
+                                                    ),
+                                                    border: Border.all(
+                                                      color: c.border,
+                                                      width: 0.9,
+                                                    ),
+                                                  ),
+                                                  child: Column(
+                                                    crossAxisAlignment:
+                                                        CrossAxisAlignment
+                                                            .start,
+                                                    mainAxisAlignment:
+                                                        MainAxisAlignment
+                                                            .spaceBetween,
+                                                    children: [
+                                                      Icon(
+                                                        item.icon,
+                                                        size: 18,
+                                                        color: accent,
+                                                      ),
+                                                      Text(
+                                                        item.title,
+                                                        maxLines: 1,
+                                                        overflow: TextOverflow
+                                                            .ellipsis,
+                                                        style: GoogleFonts
+                                                            .josefinSans(
+                                                          fontSize: 13.5,
+                                                          fontWeight:
+                                                              FontWeight.w600,
+                                                          color: c.textPrimary,
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
                                               ),
                                             ),
-                                            onPressed: () =>
-                                                _sendQuickPrompt(prompt),
-                                          ),
-                                      ],
-                                    ),
-                                  ],
+                                        ],
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             )
@@ -926,8 +1422,11 @@ class _ChatbotPageState extends State<ChatbotPage> with WidgetsBindingObserver {
                   ),
                 ),
               ],
+            ),
             );
           },
+        ),
+          ),
         ),
       ),
       ),
