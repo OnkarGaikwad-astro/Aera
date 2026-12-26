@@ -297,8 +297,8 @@ class _BioSetupPageState extends State<BioSetupPage> {
                           height: 54,
                           child: ElevatedButton(
                             style: ElevatedButton.styleFrom(
-                              backgroundColor: kPrimaryVariant,
-                              foregroundColor: Colors.white,
+                              backgroundColor: AppThemeColors.of(context).buttonBg,
+                              foregroundColor: AppThemeColors.of(context).buttonFg,
                               elevation: 3,
                               shape: RoundedRectangleBorder(
                                 borderRadius: BorderRadius.circular(16),

@@ -1052,8 +1052,8 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
       floatingActionButton: FloatingActionButton(
         heroTag: 'home_add_fab',
         elevation: 4,
-        backgroundColor: isDark ? kSentMessage : kPrimaryVariant,
-        foregroundColor: Colors.white,
+        backgroundColor: isDark ? kSentMessage : kLightAppBar,
+        foregroundColor: isDark ? Colors.white : const Color(0xFFFAF6F0),
         shape: RoundedRectangleBorder(
           borderRadius: BorderRadius.circular(16),
         ),
@@ -1071,7 +1071,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
           child: Tooltip(
             message: _showSearch ? 'Close' : 'Search & filter',
             child: Material(
-              color: Colors.white.withValues(alpha: _showSearch ? 0.22 : 0.12),
+              color: Colors.white.withValues(alpha: _showSearch ? 0.24 : 0.14),
               borderRadius: BorderRadius.circular(11),
               clipBehavior: Clip.antiAlias,
               child: InkWell(
@@ -1104,7 +1104,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                           : Icons.manage_search_rounded,
                       key: ValueKey(_showSearch),
                       size: 22,
-                      color: Colors.white,
+                      color: isDark ? Colors.white : const Color(0xFFFAF6F0),
                     ),
                   ),
                 ),
@@ -1112,8 +1112,8 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
             ),
           ),
         ),
-        backgroundColor: isDark ? kSentMessage : kTextHint,
-        foregroundColor: Colors.white,
+        backgroundColor: isDark ? kSentMessage : kLightAppBar,
+        foregroundColor: isDark ? Colors.white : const Color(0xFFFAF6F0),
         centerTitle: true,
         elevation: 0,
         scrolledUnderElevation: 0,
@@ -1126,6 +1126,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
               letterSpacing: 6,
               fontSize: 27,
               fontWeight: FontWeight.w500,
+              color: isDark ? Colors.white : const Color(0xFFFAF6F0),
             ),
           ),
         ),
@@ -1150,7 +1151,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
               'assets/images/ai.png',
               width: 24,
               height: 24,
-              color: Colors.white,
+              color: isDark ? Colors.white : const Color(0xFFFAF6F0),
             ),
           ),
           const SizedBox(width: 4),
@@ -1347,8 +1348,12 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                                     );
                                   },
                                   style: ElevatedButton.styleFrom(
-                                    backgroundColor: kPrimaryVariant,
-                                    foregroundColor: Colors.white,
+                                    backgroundColor: isDark
+                                        ? kPrimaryVariant
+                                        : kLightAppBar,
+                                    foregroundColor: isDark
+                                        ? Colors.white
+                                        : const Color(0xFFFAF6F0),
                                     elevation: 0,
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 18,

@@ -151,8 +151,11 @@ class _WallpaperBackgroundState extends State<WallpaperBackground> {
             child: bgImage,
           ),
           ColoredBox(
-            color: (isDark ? const Color(0xFF070A14) : Colors.white)
-                .withValues(alpha: widget.scrimOpacity),
+            color: const Color(0xFF070A14).withValues(
+              alpha: isDark
+                  ? widget.scrimOpacity.clamp(0.0, 0.36)
+                  : (widget.scrimOpacity * 0.38).clamp(0.0, 0.18),
+            ),
           ),
           widget.child,
         ],

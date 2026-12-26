@@ -824,6 +824,7 @@ class _GroupChatPageState extends State<GroupChatPage>
       child: GestureDetector(
         onTap: () => FocusScope.of(context).unfocus(),
         child: Scaffold(
+          extendBodyBehindAppBar: true,
           resizeToAvoidBottomInset: true,
           appBar: _selectionMode
               ? AppBar(
@@ -831,8 +832,10 @@ class _GroupChatPageState extends State<GroupChatPage>
                     onPressed: _exitSelectionMode,
                     icon: const Icon(Icons.close_rounded, size: 22),
                   ),
-                  backgroundColor: isDark ? kSentMessage : kTextHint,
-                  foregroundColor: Colors.white,
+                  backgroundColor:
+                      isDark ? kSentMessage : const Color(0xFFF5EFE4),
+                  foregroundColor:
+                      isDark ? Colors.white : const Color(0xFF231A13),
                   elevation: 0,
                   scrolledUnderElevation: 0,
                   bottom: appBarDivider(context),
@@ -841,7 +844,7 @@ class _GroupChatPageState extends State<GroupChatPage>
                     style: GoogleFonts.josefinSans(
                       fontSize: 18,
                       fontWeight: FontWeight.w600,
-                      color: Colors.white,
+                      color: isDark ? Colors.white : const Color(0xFF231A13),
                     ),
                   ),
                   actions: [
@@ -874,14 +877,95 @@ class _GroupChatPageState extends State<GroupChatPage>
                     _refreshContacts();
                     Navigator.pop(context);
                   },
-                  icon: const Icon(Icons.arrow_back_ios_new_rounded, size: 20),
+                  icon: Icon(
+                    Icons.arrow_back_ios_new_rounded,
+                    size: 19,
+                    color: (isDark ||
+                            AppState.instance
+                                .getEffectiveChatBackground(widget.chatId)
+                                .isNotEmpty)
+                        ? Colors.white
+                        : const Color(0xFF231A13),
+                    shadows: AppState.instance
+                            .getEffectiveChatBackground(widget.chatId)
+                            .isNotEmpty
+                        ? const [
+                            Shadow(
+                              color: Color(0x88000000),
+                              blurRadius: 8,
+                            ),
+                          ]
+                        : null,
+                  ),
                 ),
-          leadingWidth: widget.embedded ? 12 : 36,
-          backgroundColor: isDark ? kSentMessage : kTextHint,
-          foregroundColor: Colors.white,
+          leadingWidth: widget.embedded ? 12 : 42,
+          titleSpacing: widget.embedded ? 8 : 0,
+          backgroundColor: Colors.transparent,
+          foregroundColor: (isDark ||
+                  AppState.instance
+                      .getEffectiveChatBackground(widget.chatId)
+                      .isNotEmpty)
+              ? Colors.white
+              : const Color(0xFF231A13),
           elevation: 0,
           scrolledUnderElevation: 0,
-          bottom: appBarDivider(context),
+          flexibleSpace: ValueListenableBuilder<Map<String, String>>(
+            valueListenable: AppState.instance.chatBackgrounds,
+            builder: (_, _, _) {
+              final hasWall = AppState.instance
+                  .getEffectiveChatBackground(widget.chatId)
+                  .isNotEmpty;
+              if (!hasWall) {
+                return Container(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      stops: const [0.0, 0.72, 1.0],
+                      colors: isDark
+                          ? [
+                              kBackground.withValues(alpha: 0.94),
+                              kBackground.withValues(alpha: 0.76),
+                              kBackground.withValues(alpha: 0.0),
+                            ]
+                          : [
+                              kLightBackground.withValues(alpha: 0.96),
+                              kLightBackground.withValues(alpha: 0.78),
+                              kLightBackground.withValues(alpha: 0.0),
+                            ],
+                    ),
+                  ),
+                );
+              }
+              return IgnorePointer(
+                child: OverflowBox(
+                  alignment: Alignment.topCenter,
+                  maxHeight:
+                      MediaQuery.paddingOf(context).top + kToolbarHeight + 28,
+                  child: SizedBox(
+                    width: double.infinity,
+                    height:
+                        MediaQuery.paddingOf(context).top + kToolbarHeight + 28,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          stops: const [0.0, 0.42, 0.74, 1.0],
+                          colors: [
+                            Colors.black.withValues(alpha: 0.56),
+                            Colors.black.withValues(alpha: 0.30),
+                            Colors.black.withValues(alpha: 0.08),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              );
+            },
+          ),
           title: ValueListenableBuilder<Map<String, dynamic>>(
             valueListenable: AppState.instance.contacts,
             builder: (_, _, _) {
@@ -929,7 +1013,24 @@ class _GroupChatPageState extends State<GroupChatPage>
                                   style: GoogleFonts.josefinSans(
                                     fontWeight: FontWeight.w500,
                                     fontSize: 18.5,
-                                    color: Colors.white,
+                                    color: (isDark ||
+                                            AppState.instance
+                                                .getEffectiveChatBackground(
+                                                    widget.chatId)
+                                                .isNotEmpty)
+                                        ? Colors.white
+                                        : const Color(0xFF231A13),
+                                    shadows: AppState.instance
+                                            .getEffectiveChatBackground(
+                                                widget.chatId)
+                                            .isNotEmpty
+                                        ? const [
+                                            Shadow(
+                                              color: Color(0x88000000),
+                                              blurRadius: 8,
+                                            ),
+                                          ]
+                                        : null,
                                   ),
                                 ),
                               ),
@@ -950,8 +1051,10 @@ class _GroupChatPageState extends State<GroupChatPage>
                                       child: Icon(
                                         Icons.shield_outlined,
                                         size: 14,
-                                        color:
-                                            Colors.white.withValues(alpha: 0.78),
+                                        color: isDark
+                                            ? Colors.white
+                                                .withValues(alpha: 0.78)
+                                            : const Color(0xFF6B5847),
                                       ),
                                     ),
                                   );
@@ -974,7 +1077,9 @@ class _GroupChatPageState extends State<GroupChatPage>
                                     overflow: TextOverflow.ellipsis,
                                     style: GoogleFonts.spaceGrotesk(
                                       fontSize: 11,
-                                      color: Colors.white70,
+                                      color: isDark
+                                          ? Colors.white70
+                                          : const Color(0xFF6B5847),
                                       fontWeight: FontWeight.w500,
                                     ),
                                   ),
@@ -1226,6 +1331,10 @@ class _GroupChatPageState extends State<GroupChatPage>
               children: [
                 Column(
                   children: [
+                    SizedBox(
+                      height:
+                          MediaQuery.paddingOf(context).top + kToolbarHeight,
+                    ),
                     const NetworkStatusStrip(),
                     ValueListenableBuilder<List<Map<String, dynamic>>>(
                       valueListenable: ScheduledMessageService.instance.items,

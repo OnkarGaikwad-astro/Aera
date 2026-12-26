@@ -393,6 +393,7 @@ class ChatInputBar extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final c = AppThemeColors.of(context);
     return ValueListenableBuilder<bool>(
       valueListenable: AppState.instance.enterToSend,
       builder: (_, enterSend, _) {
@@ -451,16 +452,33 @@ class ChatInputBar extends StatelessWidget {
                         color: Colors.black,
                       ),
                       filled: true,
-                      fillColor: const Color.fromARGB(189, 143, 167, 200),
+                      fillColor: c.isDark
+                          ? const Color.fromARGB(189, 143, 167, 200)
+                          : const Color(0xFFF3ECE0).withValues(alpha: 0.94),
                       disabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(15),
+                        borderSide: BorderSide(
+                          color: c.isDark
+                              ? Colors.transparent
+                              : kLightBorder.withValues(alpha: 0.8),
+                        ),
                       ),
                       focusedBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(15),
+                        borderSide: BorderSide(
+                          color: c.isDark
+                              ? Colors.transparent
+                              : kLightAppBar.withValues(alpha: 0.55),
+                          width: 1.2,
+                        ),
                       ),
                       enabledBorder: OutlineInputBorder(
                         borderRadius: BorderRadius.circular(15),
-                        borderSide: const BorderSide(color: Colors.transparent),
+                        borderSide: BorderSide(
+                          color: c.isDark
+                              ? Colors.transparent
+                              : kLightBorder.withValues(alpha: 0.8),
+                        ),
                       ),
                     ),
                   ),
@@ -479,7 +497,9 @@ class ChatInputBar extends StatelessWidget {
                   width: 50,
                   decoration: BoxDecoration(
                     borderRadius: BorderRadius.circular(25),
-                    color: const Color.fromARGB(255, 59, 148, 181),
+                    color: c.isDark
+                        ? const Color.fromARGB(255, 59, 148, 181)
+                        : kLightAppBar,
                   ),
                   child: IconButton(
                     onPressed: () {
@@ -488,10 +508,10 @@ class ChatInputBar extends StatelessWidget {
                       }
                       onSend();
                     },
-                    icon: const Icon(
+                    icon: Icon(
                       Icons.send_rounded,
-                      size: 25,
-                      color: Colors.white,
+                      size: 24,
+                      color: c.isDark ? Colors.white : const Color(0xFFFAF6F0),
                     ),
                   ),
                 ),

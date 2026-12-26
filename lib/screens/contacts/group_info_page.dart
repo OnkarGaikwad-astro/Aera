@@ -184,8 +184,8 @@ class _GroupInfoPageState extends State<GroupInfoPage> {
                   _saveGroupName(_nameController.text);
                 },
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: kPrimaryVariant,
-                  foregroundColor: Colors.white,
+                  backgroundColor: c.buttonBg,
+                  foregroundColor: c.buttonFg,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),
@@ -337,7 +337,7 @@ class _GroupInfoPageState extends State<GroupInfoPage> {
         .toList();
 
     return Scaffold(
-      backgroundColor: c.isDark ? kBackground : const Color(0xFFEEF3FA),
+      backgroundColor: c.isDark ? kBackground : kLightBackground,
       appBar: AppBar(
         backgroundColor: c.appBar,
         foregroundColor: Colors.white,

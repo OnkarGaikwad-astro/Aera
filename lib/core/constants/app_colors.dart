@@ -28,6 +28,17 @@ const Color kReceivedBubbleColor = Color.fromARGB(255, 109, 168, 174);
 const Color kAurexBubbleColor = Color(0xFFCDBBA7);
 const Color kPendingBubbleColor = Color(0xFF5BB9A8);
 
+// Light Mode — Royal Beige & Espresso Luxury Palette
+const Color kLightBackground = Color(0xFFEEE5D5); // Champagne Parchment
+const Color kLightAppBar = Color(0xFF6A5342); // Light Espresso Mocha
+const Color kLightSurface = Color(0xFFFAF6F0); // Warm Alabaster Ivory
+const Color kLightInputBg = Color(0xFFE7DCCC); // Silk Sand Field
+const Color kLightBorder = Color(0xFFD0C1AB); // Brushed Linen Hairline
+const Color kLightDivider = Color(0xFFDACCB8); // Soft Warm Divider
+const Color kLightTextPrimary = Color(0xFF231A13); // Obsidian Espresso Ink
+const Color kLightTextSecondary = Color(0xFF6B5847); // Toasted Taupe
+const Color kRoyalGold = Color(0xFFB5935A); // Muted Champagne Gold
+
 class AppThemeColors {
   final bool isDark;
 
@@ -37,16 +48,18 @@ class AppThemeColors {
     return AppThemeColors(Theme.of(context).brightness == Brightness.dark);
   }
 
-  Color get appBar => isDark ? kSentMessage : kTextHint;
-  Color get surface => isDark ? kSurface : Colors.white;
-  Color get inputBg => isDark ? kInputBackground : const Color(0xFFF3F6FB);
-  Color get border => isDark ? kInputBorder : const Color(0xFFD5DFEE);
-  Color get divider => isDark ? kDivider : const Color(0xFFE1E8F3);
-  Color get textPrimary => isDark ? kTextPrimary : const Color(0xFF101C36);
-  Color get textSecondary => isDark ? kTextSecondary : const Color(0xFF4C5E7D);
-  Color get cardColor =>
-      isDark ? kChatCardColor : Colors.white;
-  Color get searchFill => isDark ? kDivider : Colors.white;
+  Color get appBar => isDark ? kSentMessage : kLightAppBar;
+  Color get background => isDark ? kBackground : kLightBackground;
+  Color get surface => isDark ? kSurface : kLightSurface;
+  Color get inputBg => isDark ? kInputBackground : kLightInputBg;
+  Color get border => isDark ? kInputBorder : kLightBorder;
+  Color get divider => isDark ? kDivider : kLightDivider;
+  Color get textPrimary => isDark ? kTextPrimary : kLightTextPrimary;
+  Color get textSecondary => isDark ? kTextSecondary : kLightTextSecondary;
+  Color get cardColor => isDark ? kChatCardColor : kLightSurface;
+  Color get searchFill => isDark ? kDivider : kLightInputBg;
+  Color get buttonBg => isDark ? kPrimaryVariant : kLightAppBar;
+  Color get buttonFg => isDark ? Colors.white : const Color(0xFFFAF6F0);
 }
 
 PreferredSizeWidget appBarDivider(BuildContext context) {

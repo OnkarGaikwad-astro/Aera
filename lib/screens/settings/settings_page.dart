@@ -223,8 +223,8 @@ class _SettingsPageState extends State<SettingsPage> {
                     _saveProfile();
                   },
                   style: ElevatedButton.styleFrom(
-                    backgroundColor: kPrimaryVariant,
-                    foregroundColor: Colors.white,
+                    backgroundColor: c.buttonBg,
+                    foregroundColor: c.buttonFg,
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(14),
                     ),
@@ -752,7 +752,7 @@ class _SettingsPageState extends State<SettingsPage> {
     final pendingSync = SyncQueueService.instance.pendingCount;
 
     return Scaffold(
-      backgroundColor: c.isDark ? kBackground : const Color(0xFFEEF3FA),
+      backgroundColor: c.isDark ? kBackground : kLightBackground,
       appBar: AppBar(
         backgroundColor: c.appBar,
         foregroundColor: Colors.white,
@@ -1910,8 +1910,8 @@ class _SwitchSettingTile extends StatelessWidget {
         style: GoogleFonts.josefinSans(fontSize: 12, color: c.textSecondary),
       ),
       value: value,
-      activeThumbColor: Colors.white,
-      activeTrackColor: kPrimaryVariant,
+      activeThumbColor: c.buttonFg,
+      activeTrackColor: c.buttonBg,
       onChanged: onChanged,
     );
   }

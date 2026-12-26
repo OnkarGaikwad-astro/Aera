@@ -169,7 +169,7 @@ class _AddContactPageState extends State<AddContactPage> {
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Scaffold(
-        backgroundColor: c.isDark ? kBackground : const Color(0xFFEEF3FA),
+        backgroundColor: c.isDark ? kBackground : kLightBackground,
         appBar: AppBar(
           backgroundColor: c.appBar,
           foregroundColor: Colors.white,
@@ -379,7 +379,7 @@ class _AddContactPageState extends State<AddContactPage> {
                                 return InkWell(
                                   onTap: () => _addUserContact(user),
                                   splashColor:
-                                      kPrimaryVariant.withValues(alpha: 0.12),
+                                      c.buttonBg.withValues(alpha: 0.14),
                                   child: Padding(
                                     padding: const EdgeInsets.symmetric(
                                       horizontal: 14,
@@ -430,7 +430,7 @@ class _AddContactPageState extends State<AddContactPage> {
                                           decoration: BoxDecoration(
                                             color: alreadyAdded
                                                 ? c.inputBg
-                                                : kPrimaryVariant,
+                                                : c.buttonBg,
                                             borderRadius:
                                                 BorderRadius.circular(18),
                                           ),
@@ -441,7 +441,7 @@ class _AddContactPageState extends State<AddContactPage> {
                                               fontWeight: FontWeight.w500,
                                               color: alreadyAdded
                                                   ? c.textSecondary
-                                                  : Colors.white,
+                                                  : c.buttonFg,
                                             ),
                                           ),
                                         ),
@@ -548,8 +548,8 @@ class _JoinGroupDialogState extends State<_JoinGroupDialog> {
         ),
         ElevatedButton(
           style: ElevatedButton.styleFrom(
-            backgroundColor: kPrimaryVariant,
-            foregroundColor: Colors.white,
+            backgroundColor: c.buttonBg,
+            foregroundColor: c.buttonFg,
             shape: RoundedRectangleBorder(
               borderRadius: BorderRadius.circular(12),
             ),
@@ -593,7 +593,7 @@ class _QuickGroupButton extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
-        splashColor: kPrimaryVariant.withValues(alpha: 0.12),
+        splashColor: c.buttonBg.withValues(alpha: 0.14),
         child: Container(
           height: 50,
           padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -607,7 +607,7 @@ class _QuickGroupButton extends StatelessWidget {
               Icon(
                 icon,
                 size: 19,
-                color: c.isDark ? c.textPrimary : kPrimaryVariant,
+                color: c.isDark ? c.textPrimary : c.buttonBg,
               ),
               const SizedBox(width: 8),
               Flexible(

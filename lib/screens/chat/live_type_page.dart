@@ -776,7 +776,11 @@ class _LiveTypePageState extends State<LiveTypePage>
     final peerCount = peerList.length;
 
     return Scaffold(
+      extendBodyBehindAppBar: true,
       appBar: AppBar(
+        backgroundColor: Colors.transparent,
+        elevation: 0,
+        scrolledUnderElevation: 0,
         titleSpacing: 0,
         title: Row(
           children: [
@@ -877,7 +881,6 @@ class _LiveTypePageState extends State<LiveTypePage>
             icon: const Icon(Icons.wallpaper_rounded, size: 20),
           ),
         ],
-        bottom: appBarDivider(context),
       ),
       body: ValueListenableBuilder<String>(
         valueListenable: AppState.instance.liveBackground,

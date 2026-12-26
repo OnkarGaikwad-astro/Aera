@@ -169,7 +169,7 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
     return GestureDetector(
       onTap: () => FocusScope.of(context).unfocus(),
       child: Scaffold(
-        backgroundColor: c.isDark ? kBackground : const Color(0xFFEEF3FA),
+        backgroundColor: c.isDark ? kBackground : kLightBackground,
         appBar: AppBar(
           backgroundColor: c.appBar,
           foregroundColor: Colors.white,
@@ -201,8 +201,8 @@ class _CreateGroupPageState extends State<CreateGroupPage> {
               child: ElevatedButton(
                 onPressed: _createGroup,
                 style: ElevatedButton.styleFrom(
-                  backgroundColor: kPrimaryVariant,
-                  foregroundColor: Colors.white,
+                  backgroundColor: c.buttonBg,
+                  foregroundColor: c.buttonFg,
                   shape: RoundedRectangleBorder(
                     borderRadius: BorderRadius.circular(14),
                   ),

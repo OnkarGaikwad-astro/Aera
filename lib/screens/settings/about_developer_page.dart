@@ -100,7 +100,7 @@ class AboutDeveloperPage extends StatelessWidget {
     final accent = c.isDark ? kPendingBubbleColor : kPrimaryVariant;
 
     return Scaffold(
-      backgroundColor: c.isDark ? kBackground : const Color(0xFFEEF3FA),
+      backgroundColor: c.isDark ? kBackground : kLightBackground,
       appBar: AppBar(
         backgroundColor: c.appBar,
         foregroundColor: Colors.white,

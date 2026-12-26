@@ -454,13 +454,23 @@ class ContactTile extends StatelessWidget {
 
         final tileColor = c.isDark
             ? kPrimary.withValues(alpha: 0.78)
-            : const Color(0xFFF5F8FE);
+            : kLightSurface;
 
         return Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 3.5),
+          padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 3.5),
           child: Material(
             color: tileColor,
-            borderRadius: BorderRadius.circular(14),
+            elevation: c.isDark ? 0 : 0.8,
+            shadowColor: const Color(0xFF2C2017).withValues(alpha: 0.14),
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: c.isDark
+                  ? BorderSide.none
+                  : BorderSide(
+                      color: kLightBorder.withValues(alpha: 0.72),
+                      width: 0.9,
+                    ),
+            ),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               borderRadius: BorderRadius.circular(14),

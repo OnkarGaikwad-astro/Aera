@@ -214,20 +214,63 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
           themeAnimationDuration: const Duration(milliseconds: 280),
           themeAnimationCurve: Curves.easeOutCubic,
           theme: ThemeData.light().copyWith(
-            scaffoldBackgroundColor: const Color(0xFFEEF3FA),
+            scaffoldBackgroundColor: kLightBackground,
+            colorScheme: const ColorScheme.light(
+              primary: kLightAppBar,
+              secondary: Color(0xFFB5935A),
+              surface: kLightSurface,
+              onSurface: kLightTextPrimary,
+            ),
             appBarTheme: const AppBarTheme(
-              backgroundColor: kTextHint,
-              foregroundColor: Colors.white,
+              backgroundColor: kLightAppBar,
+              foregroundColor: Color(0xFFFAF6F0),
               elevation: 0,
               scrolledUnderElevation: 0,
               surfaceTintColor: Colors.transparent,
             ),
-            textTheme: GoogleFonts.outfitTextTheme(ThemeData.light().textTheme),
+            dividerColor: kLightDivider,
+            floatingActionButtonTheme: const FloatingActionButtonThemeData(
+              backgroundColor: kLightAppBar,
+              foregroundColor: Color(0xFFFAF6F0),
+            ),
+            elevatedButtonTheme: ElevatedButtonThemeData(
+              style: ElevatedButton.styleFrom(
+                backgroundColor: kLightAppBar,
+                foregroundColor: const Color(0xFFFAF6F0),
+              ),
+            ),
+            textButtonTheme: TextButtonThemeData(
+              style: TextButton.styleFrom(
+                foregroundColor: kLightAppBar,
+              ),
+            ),
+            switchTheme: SwitchThemeData(
+              thumbColor: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.selected)
+                    ? const Color(0xFFFAF6F0)
+                    : kLightTextSecondary,
+              ),
+              trackColor: WidgetStateProperty.resolveWith(
+                (states) => states.contains(WidgetState.selected)
+                    ? kLightAppBar
+                    : kLightInputBg,
+              ),
+            ),
+            textTheme: GoogleFonts.outfitTextTheme(ThemeData.light().textTheme)
+                .apply(
+                  bodyColor: kLightTextPrimary,
+                  displayColor: kLightTextPrimary,
+                ),
             pageTransitionsTheme: pageTransitions,
             snackBarTheme: SnackBarThemeData(
               behavior: SnackBarBehavior.floating,
+              backgroundColor: const Color(0xFF2F241C),
+              contentTextStyle: GoogleFonts.outfit(color: const Color(0xFFFAF6F0)),
               shape: RoundedRectangleBorder(
                 borderRadius: BorderRadius.circular(12),
+                side: BorderSide(
+                  color: const Color(0xFFB5935A).withValues(alpha: 0.35),
+                ),
               ),
             ),
           ),
@@ -259,7 +302,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
             Widget content = baseChild;
             if (kIsWeb && MediaQuery.sizeOf(context).width > 1520) {
               content = ColoredBox(
-                color: isDark ? const Color(0xFF060811) : const Color(0xFFDCE4F2),
+                color: isDark ? const Color(0xFF060811) : const Color(0xFFDED2BE),
                 child: Center(
                   child: Container(
                     constraints: const BoxConstraints(maxWidth: 1480),
