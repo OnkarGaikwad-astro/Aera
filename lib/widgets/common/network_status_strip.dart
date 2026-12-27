@@ -27,9 +27,16 @@ class NetworkStatusStrip extends StatelessWidget {
                         horizontal: 14,
                         vertical: 6,
                       ),
-                      color: c.isDark
-                          ? const Color(0xFF15223C).withValues(alpha: 0.94)
-                          : const Color(0xFF1E3A5F).withValues(alpha: 0.94),
+                      decoration: BoxDecoration(
+                        color: c.isDark
+                            ? (c.isAmoled
+                                ? const Color(0xFF0E0E0E)
+                                : const Color(0xFF15223C).withValues(alpha: 0.94))
+                            : const Color(0xFF5E4B3C).withValues(alpha: 0.96),
+                        border: Border(
+                          bottom: BorderSide(color: c.divider, width: 0.6),
+                        ),
+                      ),
                       child: Row(
                         children: [
                           if (syncing)

@@ -315,6 +315,17 @@ class ScheduledMessagesInChat extends StatelessWidget {
               children: list.map((m) {
                 final msg = m['msg']?.toString() ?? '';
                 final whenMs = (m['scheduled_at_ms'] as num?)?.toInt() ?? 0;
+                final createdMs = (m['created_at_ms'] as num?)?.toInt() ?? 0;
+                final c = AppThemeColors.of(context);
+                final accent = c.isDark ? kAccent : kLightAppBar;
+                final nowMs = DateTime.now().millisecondsSinceEpoch;
+                final totalMs =
+                    (whenMs - createdMs).clamp(1000, 86400 * 30 * 1000);
+                final startProgress = createdMs > 0
+                    ? ((nowMs - createdMs) / totalMs).clamp(0.0, 1.0)
+                    : 0.0;
+                final remainingMs = (whenMs - nowMs).clamp(0, totalMs);
+
                 return Padding(
                   padding: const EdgeInsets.only(top: 6),
                   child: GestureDetector(
@@ -327,51 +338,105 @@ class ScheduledMessagesInChat extends StatelessWidget {
                         maxWidth: MediaQuery.sizeOf(context).width * 0.78,
                       ),
                       child: Opacity(
-                        opacity: 0.84,
-                        child: Container(
-                          padding: const EdgeInsets.fromLTRB(13, 9, 12, 7),
-                          decoration: BoxDecoration(
-                            color: AppThemeColors.of(context).sentBubble,
-                            borderRadius: const BorderRadius.only(
-                              topLeft: Radius.circular(14),
-                              topRight: Radius.circular(14),
-                              bottomLeft: Radius.circular(4),
-                              bottomRight: Radius.circular(14),
-                            ),
+                        opacity: 0.90,
+                        child: ClipRRect(
+                          borderRadius: const BorderRadius.only(
+                            topLeft: Radius.circular(14),
+                            topRight: Radius.circular(14),
+                            bottomLeft: Radius.circular(4),
+                            bottomRight: Radius.circular(14),
                           ),
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Text(
-                                msg,
-                                style: GoogleFonts.josefinSans(
-                                  color: Colors.black,
-                                  fontSize: 15,
-                                  fontWeight: FontWeight.w500,
+                          child: Container(
+                            color: c.sentBubble,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Padding(
+                                  padding:
+                                      const EdgeInsets.fromLTRB(13, 9, 12, 9),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.center,
+                                    children: [
+                                      SizedBox(
+                                        width: 24,
+                                        height: 24,
+                                        child: Stack(
+                                          alignment: Alignment.center,
+                                          children: [
+                                            TweenAnimationBuilder<double>(
+                                              key: ValueKey(
+                                                'sched_ring_${m['id']}',
+                                              ),
+                                              tween: Tween<double>(
+                                                begin: startProgress,
+                                                end: 1.0,
+                                              ),
+                                              duration: Duration(
+                                                milliseconds: remainingMs,
+                                              ),
+                                              builder: (_, value, _) =>
+                                                  CircularProgressIndicator(
+                                                value: remainingMs <= 0
+                                                    ? null
+                                                    : value,
+                                                strokeWidth: 2.4,
+                                                strokeCap: StrokeCap.round,
+                                                backgroundColor: accent
+                                                    .withValues(alpha: 0.22),
+                                                valueColor:
+                                                    AlwaysStoppedAnimation<
+                                                        Color>(accent),
+                                              ),
+                                            ),
+                                            Icon(
+                                              Icons.schedule_rounded,
+                                              size: 11.5,
+                                              color: accent,
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const SizedBox(width: 10),
+                                      Flexible(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          mainAxisSize: MainAxisSize.min,
+                                          children: [
+                                            Text(
+                                              msg,
+                                              style: GoogleFonts.josefinSans(
+                                                color: c.isAmoled
+                                                    ? kAmoledTextPrimary
+                                                    : Colors.black,
+                                                fontSize: 15,
+                                                fontWeight: FontWeight.w500,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 1),
+                                            Text(
+                                              remainingMs <= 0
+                                                  ? 'Sending…'
+                                                  : 'Scheduled • ${ScheduledMessageService.formatClockTime(whenMs)}',
+                                              style: GoogleFonts.spaceGrotesk(
+                                                color: c.isAmoled
+                                                    ? kAmoledTextSecondary
+                                                    : Colors.black54,
+                                                fontSize: 10.5,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                              ),
-                              const SizedBox(height: 3),
-                              Row(
-                                mainAxisSize: MainAxisSize.min,
-                                children: [
-                                  const Icon(
-                                    Icons.schedule_rounded,
-                                    size: 11.5,
-                                    color: Colors.black54,
-                                  ),
-                                  const SizedBox(width: 3),
-                                  Text(
-                                    ScheduledMessageService.formatWhen(whenMs),
-                                    style: GoogleFonts.exo2(
-                                      color: Colors.black54,
-                                      fontSize: 10.5,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ],
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
                         ),
                       ),

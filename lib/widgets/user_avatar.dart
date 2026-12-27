@@ -28,6 +28,9 @@ class UserAvatar extends StatelessWidget {
       AvatarCacheService.instance.cacheUrl(resolvedUrl);
     }
 
+    final dpr = MediaQuery.devicePixelRatioOf(context);
+    final decodePx = (size * dpr).round().clamp(64, 320);
+
     return SizedBox(
       height: size,
       width: size,
@@ -38,10 +41,12 @@ class UserAvatar extends StatelessWidget {
                 cachedBytes,
                 fit: BoxFit.cover,
                 gaplessPlayback: true,
+                cacheWidth: decodePx,
               )
             : CachedNetworkImage(
                 imageUrl: resolvedUrl,
                 fit: BoxFit.cover,
+                memCacheWidth: decodePx,
                 fadeInDuration: Duration.zero,
                 fadeOutDuration: Duration.zero,
                 placeholder: (_, _) => const Center(

@@ -1,3 +1,4 @@
+import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/services/link_preview_service.dart';
 import 'package:cached_network_image/cached_network_image.dart';
 import 'package:flutter/material.dart';
@@ -54,10 +55,16 @@ class _LinkPreviewCardState extends State<LinkPreviewCard> {
     final imageUrl = data?.imageUrl ?? '';
     final site = (data?.siteName.isNotEmpty ?? false) ? data!.siteName : host;
 
+    final isAmoled = AppThemeColors.of(context).isAmoled;
+    final fg = isAmoled ? kAmoledTextPrimary : Colors.black;
+    final cardTint = isAmoled
+        ? Colors.white.withValues(alpha: 0.07)
+        : Colors.black.withValues(alpha: 0.075);
+
     return Padding(
       padding: const EdgeInsets.only(top: 5, bottom: 2),
       child: Material(
-        color: Colors.black.withValues(alpha: 0.075),
+        color: cardTint,
         borderRadius: BorderRadius.circular(10),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -91,7 +98,7 @@ class _LinkPreviewCardState extends State<LinkPreviewCard> {
                         Icon(
                           Icons.public_rounded,
                           size: 12,
-                          color: Colors.black.withValues(alpha: 0.6),
+                          color: fg.withValues(alpha: isAmoled ? 0.72 : 0.6),
                         ),
                         const SizedBox(width: 4),
                         Expanded(
@@ -102,14 +109,14 @@ class _LinkPreviewCardState extends State<LinkPreviewCard> {
                             style: GoogleFonts.exo2(
                               fontSize: 10.5,
                               fontWeight: FontWeight.w600,
-                              color: Colors.black.withValues(alpha: 0.62),
+                              color: fg.withValues(alpha: isAmoled ? 0.74 : 0.62),
                             ),
                           ),
                         ),
                         Icon(
                           Icons.open_in_new_rounded,
                           size: 12,
-                          color: Colors.black.withValues(alpha: 0.55),
+                          color: fg.withValues(alpha: isAmoled ? 0.70 : 0.55),
                         ),
                       ],
                     ),
@@ -121,7 +128,7 @@ class _LinkPreviewCardState extends State<LinkPreviewCard> {
                       style: GoogleFonts.josefinSans(
                         fontSize: 13,
                         fontWeight: FontWeight.w700,
-                        color: Colors.black.withValues(alpha: 0.88),
+                        color: fg.withValues(alpha: isAmoled ? 0.94 : 0.88),
                         height: 1.2,
                       ),
                     ),
@@ -133,7 +140,7 @@ class _LinkPreviewCardState extends State<LinkPreviewCard> {
                         overflow: TextOverflow.ellipsis,
                         style: GoogleFonts.josefinSans(
                           fontSize: 11.5,
-                          color: Colors.black.withValues(alpha: 0.66),
+                          color: fg.withValues(alpha: isAmoled ? 0.76 : 0.66),
                           height: 1.2,
                         ),
                       ),

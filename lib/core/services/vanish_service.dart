@@ -89,7 +89,7 @@ class VanishService {
     _sweepTimer?.cancel();
     sweepNow();
     _sweepTimer = Timer.periodic(
-      const Duration(seconds: 1),
+      const Duration(seconds: 10),
       (_) {
         tick.value = tick.value + 1;
         _sweepExpiredMessages();

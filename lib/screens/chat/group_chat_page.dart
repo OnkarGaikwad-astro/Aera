@@ -1345,6 +1345,18 @@ class _GroupChatPageState extends State<GroupChatPage>
                         final firstMs =
                             (sched.first['scheduled_at_ms'] as num?)?.toInt() ??
                                 0;
+                        final createdMs =
+                            (sched.first['created_at_ms'] as num?)?.toInt() ??
+                                0;
+                        final nowMs = DateTime.now().millisecondsSinceEpoch;
+                        final totalMs =
+                            (firstMs - createdMs).clamp(1000, 86400 * 30 * 1000);
+                        final startProgress = createdMs > 0
+                            ? ((nowMs - createdMs) / totalMs).clamp(0.0, 1.0)
+                            : 0.0;
+                        final remainingMs = (firstMs - nowMs).clamp(0, totalMs);
+                        final bannerAccent = c.isDark ? kAccent : kLightAppBar;
+
                         return InkWell(
                           onTap: () => showScheduledMessagesListSheet(
                             context,
@@ -1356,21 +1368,67 @@ class _GroupChatPageState extends State<GroupChatPage>
                               horizontal: 14,
                               vertical: 7,
                             ),
-                            color: const Color(0xFF132240),
+                            decoration: BoxDecoration(
+                              color: c.isDark
+                                  ? (c.isAmoled
+                                      ? const Color(0xFF0E0E0E)
+                                      : const Color(0xFF132240))
+                                  : const Color(0xFFE6D9C6),
+                              border: Border(
+                                bottom: BorderSide(
+                                  color: c.divider,
+                                  width: 0.7,
+                                ),
+                              ),
+                            ),
                             child: Row(
                               children: [
-                                const Icon(
-                                  Icons.schedule_send_rounded,
-                                  size: 15,
-                                  color: kAccent,
+                                SizedBox(
+                                  width: 20,
+                                  height: 20,
+                                  child: Stack(
+                                    alignment: Alignment.center,
+                                    children: [
+                                      TweenAnimationBuilder<double>(
+                                        key: ValueKey(
+                                          'sched_ring_${sched.first['id']}',
+                                        ),
+                                        tween: Tween<double>(
+                                          begin: startProgress,
+                                          end: 1.0,
+                                        ),
+                                        duration: Duration(
+                                          milliseconds: remainingMs,
+                                        ),
+                                        builder: (_, value, _) =>
+                                            CircularProgressIndicator(
+                                          value:
+                                              remainingMs <= 0 ? null : value,
+                                          strokeWidth: 2.2,
+                                          strokeCap: StrokeCap.round,
+                                          backgroundColor: bannerAccent
+                                              .withValues(alpha: 0.20),
+                                          valueColor:
+                                              AlwaysStoppedAnimation<Color>(
+                                            bannerAccent,
+                                          ),
+                                        ),
+                                      ),
+                                      Icon(
+                                        Icons.schedule_rounded,
+                                        size: 9.5,
+                                        color: bannerAccent,
+                                      ),
+                                    ],
+                                  ),
                                 ),
-                                const SizedBox(width: 8),
+                                const SizedBox(width: 9),
                                 Expanded(
                                   child: Text(
-                                    '${sched.length} scheduled • ${ScheduledMessageService.formatWhen(firstMs)}',
+                                    '${sched.length} scheduled • ${remainingMs <= 0 ? 'Sending…' : ScheduledMessageService.formatClockTime(firstMs)}',
                                     style: GoogleFonts.exo2(
                                       fontSize: 12,
-                                      color: kTextPrimary,
+                                      color: c.textPrimary,
                                       fontWeight: FontWeight.w500,
                                     ),
                                   ),
@@ -1379,7 +1437,7 @@ class _GroupChatPageState extends State<GroupChatPage>
                                   'Manage',
                                   style: GoogleFonts.exo2(
                                     fontSize: 12,
-                                    color: kAccent,
+                                    color: bannerAccent,
                                     fontWeight: FontWeight.w600,
                                   ),
                                 ),

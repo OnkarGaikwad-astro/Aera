@@ -16,6 +16,7 @@ class ScheduledMessageService {
   final ValueNotifier<List<Map<String, dynamic>>> items =
       ValueNotifier<List<Map<String, dynamic>>>([]);
   Timer? _timer;
+  Timer? _wakeupTimer;
   bool _isDispatching = false;
   bool _serverAvailable = true;
 
@@ -49,7 +50,8 @@ class ScheduledMessageService {
     _timer?.cancel();
     unawaited(syncFromServer());
     dispatchDue();
-    _timer = Timer.periodic(const Duration(seconds: 20), (_) {
+    _scheduleNextWakeup();
+    _timer = Timer.periodic(const Duration(seconds: 15), (_) {
       unawaited(syncFromServer());
       dispatchDue();
     });
@@ -58,6 +60,23 @@ class ScheduledMessageService {
   void stopTimer() {
     _timer?.cancel();
     _timer = null;
+    _wakeupTimer?.cancel();
+    _wakeupTimer = null;
+  }
+
+  void _scheduleNextWakeup() {
+    _wakeupTimer?.cancel();
+    if (items.value.isEmpty) return;
+    final soonest =
+        ((items.value.first['scheduled_at_ms'] as num?)?.toInt() ?? 0);
+    final waitMs = soonest - DateTime.now().millisecondsSinceEpoch;
+    final delay = Duration(
+      milliseconds: (waitMs + 1500).clamp(1500, 60000),
+    );
+    _wakeupTimer = Timer(delay, () {
+      unawaited(syncFromServer());
+      dispatchDue();
+    });
   }
 
   List<Map<String, dynamic>> forChat(String chatId) {
@@ -81,6 +100,7 @@ class ScheduledMessageService {
       _serverAvailable = true;
       final serverItems = rows.map<Map<String, dynamic>>((row) {
         final dt = DateTime.tryParse(row['scheduled_at']?.toString() ?? '');
+        final createdDt = DateTime.tryParse(row['created_at']?.toString() ?? '');
         return {
           'id': row['id']?.toString() ?? '',
           'chat_id': row['chat_id']?.toString() ?? '',
@@ -90,16 +110,30 @@ class ScheduledMessageService {
           'is_group': row['is_group'] == true,
           'msg': row['msg']?.toString() ?? '',
           'scheduled_at_ms': dt?.millisecondsSinceEpoch ?? 0,
+          'created_at_ms': createdDt?.millisecondsSinceEpoch ?? 0,
           'synced': true,
         };
       }).toList();
 
-      // Keep any local-only unsynced entries until they succeed uploading.
-      final unsyncedLocal =
-          items.value.where((e) => e['synced'] != true).toList();
+      // Only keep local-only unsynced entries that don't already match a server row.
+      final serverIds = serverItems.map((e) => e['id']?.toString()).toSet();
+      final unsyncedLocal = items.value.where((e) {
+        if (e['synced'] == true) return false;
+        if (serverIds.contains(e['id']?.toString())) return false;
+        final chatId = e['chat_id']?.toString();
+        final msg = e['msg']?.toString();
+        final dueMs = (e['scheduled_at_ms'] as num?)?.toInt() ?? 0;
+        final alreadyOnServer = serverItems.any((s) =>
+            s['chat_id']?.toString() == chatId &&
+            s['msg']?.toString() == msg &&
+            (((s['scheduled_at_ms'] as num?)?.toInt() ?? 0) - dueMs).abs() <
+                5000);
+        return !alreadyOnServer;
+      }).toList();
       final merged = [...serverItems, ...unsyncedLocal]..sort(_byTime);
       items.value = merged;
       _save();
+      _scheduleNextWakeup();
     } catch (_) {
       // Table not created yet or offline — stay seamlessly on local cache.
       _serverAvailable = false;
@@ -118,6 +152,7 @@ class ScheduledMessageService {
     final text = msg.trim();
     if (text.isEmpty || chatId.isEmpty || senderEmail.isEmpty) return;
 
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
     final localId = 'sched_${DateTime.now().microsecondsSinceEpoch}';
     final entry = <String, dynamic>{
       'id': localId,
@@ -128,6 +163,7 @@ class ScheduledMessageService {
       'is_group': isGroup,
       'msg': text,
       'scheduled_at_ms': scheduledAt.millisecondsSinceEpoch,
+      'created_at_ms': nowMs,
       'synced': false,
     };
 
@@ -135,6 +171,7 @@ class ScheduledMessageService {
     items.value = (List<Map<String, dynamic>>.from(items.value)..add(entry))
       ..sort(_byTime);
     _save();
+    _scheduleNextWakeup();
 
     // Persist directly to Supabase so pg_cron sends it even if device is offline
     try {
@@ -196,17 +233,18 @@ class ScheduledMessageService {
     await _dispatchOne(match.first);
   }
 
-  /// Only client-dispatches local-only (unsynced) items as an offline fallback.
-  /// Server-synced items are delivered authoritatively by Supabase pg_cron.
+  /// Only client-dispatches local-only (unsynced) rows when the server table is
+  /// unavailable. Server-synced rows are delivered exclusively by Supabase
+  /// pg_cron so multiple devices/tabs never double-send.
   Future<void> dispatchDue() async {
     if (_isDispatching || items.value.isEmpty) return;
     _isDispatching = true;
     try {
       final nowMs = DateTime.now().millisecondsSinceEpoch;
       final localDue = items.value.where((e) {
-        final isDue = ((e['scheduled_at_ms'] as num?)?.toInt() ?? 0) <= nowMs;
-        if (!isDue) return false;
-        return e['synced'] != true || !_serverAvailable;
+        final dueMs = (e['scheduled_at_ms'] as num?)?.toInt() ?? 0;
+        if (dueMs > nowMs) return false;
+        return e['synced'] != true && !_serverAvailable;
       }).toList();
       if (localDue.isEmpty) return;
 
@@ -248,6 +286,17 @@ class ScheduledMessageService {
         type: 'message',
       );
     }
+  }
+
+  static String formatClockTime(int scheduledAtMs) {
+    final dt = DateTime.fromMillisecondsSinceEpoch(scheduledAtMs).toLocal();
+    final now = DateTime.now();
+    final hh = dt.hour.toString().padLeft(2, '0');
+    final mm = dt.minute.toString().padLeft(2, '0');
+    if (dt.year == now.year && dt.month == now.month && dt.day == now.day) {
+      return '$hh:$mm';
+    }
+    return '${dt.day}/${dt.month} $hh:$mm';
   }
 
   static String formatWhen(int scheduledAtMs) {

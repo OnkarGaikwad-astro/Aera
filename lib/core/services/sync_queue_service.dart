@@ -35,7 +35,7 @@ class SyncQueueService {
       _box.listenable().addListener(_boxListener!);
     }
     _retryTimer?.cancel();
-    _retryTimer = Timer.periodic(const Duration(seconds: 6), (_) {
+    _retryTimer = Timer.periodic(const Duration(seconds: 12), (_) {
       _syncPendingCount();
       if (_box.isNotEmpty) {
         flushQueue();

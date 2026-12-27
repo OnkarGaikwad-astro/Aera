@@ -189,17 +189,14 @@ class MessageBubble extends StatelessWidget {
     final vanish = VanishService.tryUnwrap(originalRawMsg);
 
     if (vanish != null) {
-      return ValueListenableBuilder<int>(
-        valueListenable: VanishService.instance.tick,
-        builder: (_, _, _) => wrapWithReactions(
-          _buildBubbleFor(
-            context,
-            isSentByMe: isSentByMe,
-            type: type,
-            rawMsg:
-                '${vanish.body}  ⏱${VanishService.formatRemaining(vanish.remainingSeconds)}',
-            reactionOverlay: reactionOverlay,
-          ),
+      return wrapWithReactions(
+        _buildBubbleFor(
+          context,
+          isSentByMe: isSentByMe,
+          type: type,
+          rawMsg: vanish.body,
+          reactionOverlay: reactionOverlay,
+          vanishPayload: vanish,
         ),
       );
     }
@@ -336,6 +333,7 @@ class MessageBubble extends StatelessWidget {
     Widget? reactionOverlay,
     bool isVaultEncrypted = false,
     bool isVaultLocked = false,
+    VanishPayload? vanishPayload,
   }) {
 
     if (type == 'temp') {
@@ -389,6 +387,7 @@ class MessageBubble extends StatelessWidget {
                     rawMsg: rawMsg,
                     isVaultEncrypted: isVaultEncrypted,
                     isVaultLocked: isVaultLocked,
+                    vanishPayload: vanishPayload,
                   ),
                 ),
               ),
@@ -422,11 +421,13 @@ class MessageBubble extends StatelessWidget {
         rawMsg: rawMsg,
         isVaultEncrypted: isVaultEncrypted,
         isVaultLocked: isVaultLocked,
+        vanishPayload: vanishPayload,
       ),
     );
   }
 
   Widget _buildOptimisticBubble(BuildContext context, String rawMsg) {
+    final c = AppThemeColors.of(context);
     final localImagePath = message['local_image_path']?.toString();
     if (localImagePath != null && localImagePath.isNotEmpty) {
       final caption = message['caption']?.toString().trim() ?? '';
@@ -468,7 +469,9 @@ class MessageBubble extends StatelessWidget {
                     padding: const EdgeInsets.fromLTRB(10, 4, 10, 2),
                     child: _buildHighlightedText(
                       caption,
-                      style: GoogleFonts.josefinSans(color: Colors.black),
+                      style: GoogleFonts.josefinSans(
+                    color: c.isAmoled ? kAmoledTextPrimary : Colors.black,
+                  ),
                     ),
                   ),
                 const Align(
@@ -579,7 +582,9 @@ class MessageBubble extends StatelessWidget {
               Flexible(
                 child: _buildHighlightedText(
                   rawMsg,
-                  style: GoogleFonts.josefinSans(color: Colors.black),
+                  style: GoogleFonts.josefinSans(
+                    color: c.isAmoled ? kAmoledTextPrimary : Colors.black,
+                  ),
                 ),
               ),
               const SizedBox(width: 5),
@@ -603,6 +608,7 @@ class MessageBubble extends StatelessWidget {
     required String rawMsg,
     bool isVaultEncrypted = false,
     bool isVaultLocked = false,
+    VanishPayload? vanishPayload,
   }) {
     final seenDot =
         isSentByMe && showSeenIndicator ? (isSeen ? '◯' : '⬤') : '';
@@ -672,7 +678,11 @@ class MessageBubble extends StatelessWidget {
                   if (showGroupSender)
                     Padding(
                       padding: const EdgeInsets.only(left: 2),
-                      child: _buildGroupSenderHeader(senderPic, headerName),
+                      child: _buildGroupSenderHeader(
+                        senderPic,
+                        headerName,
+                        isAmoled: c.isAmoled,
+                      ),
                     ),
                   GestureDetector(
                     onTap: onTapQuoted,
@@ -691,7 +701,9 @@ class MessageBubble extends StatelessWidget {
                         child: _buildHighlightedText(
                           parsedReply.replyBody,
                           style: GoogleFonts.josefinSans(
-                            color: Colors.black,
+                            color: c.isAmoled
+                                ? kAmoledTextPrimary
+                                : Colors.black,
                             fontSize: 14,
                           ),
                         ),
@@ -759,7 +771,11 @@ class MessageBubble extends StatelessWidget {
               if (showGroupSender)
                 Padding(
                   padding: const EdgeInsets.fromLTRB(8, 4, 8, 0),
-                  child: _buildGroupSenderHeader(senderPic, headerName),
+                  child: _buildGroupSenderHeader(
+                    senderPic,
+                    headerName,
+                    isAmoled: c.isAmoled,
+                  ),
                 ),
               Padding(
                 padding: const EdgeInsets.all(4),
@@ -801,7 +817,9 @@ class MessageBubble extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(10, 4, 10, 4),
                   child: _buildHighlightedText(
                     parsedImage.caption,
-                    style: GoogleFonts.josefinSans(color: Colors.black),
+                    style: GoogleFonts.josefinSans(
+                    color: c.isAmoled ? kAmoledTextPrimary : Colors.black,
+                  ),
                   ),
                 ),
               if (seenDot.isNotEmpty)
@@ -862,7 +880,12 @@ class MessageBubble extends StatelessWidget {
             crossAxisAlignment:
                 isSentByMe ? CrossAxisAlignment.end : CrossAxisAlignment.start,
             children: [
-              if (showGroupSender) _buildGroupSenderHeader(senderPic, headerName),
+              if (showGroupSender)
+                _buildGroupSenderHeader(
+                  senderPic,
+                  headerName,
+                  isAmoled: c.isAmoled,
+                ),
               if (isVaultEncrypted)
                 Row(
                   mainAxisSize: MainAxisSize.min,
@@ -904,6 +927,14 @@ class MessageBubble extends StatelessWidget {
                     color: c.isAmoled ? kAmoledTextPrimary : Colors.black,
                   ),
                 ),
+              if (vanishPayload != null)
+                Padding(
+                  padding: const EdgeInsets.only(top: 5, bottom: 2),
+                  child: _VanishProgressBar(
+                    key: ValueKey('vanish_${vanishPayload.expiresAtMs}'),
+                    payload: vanishPayload,
+                  ),
+                ),
               if (LinkPreviewService.extractFirstUrl(displayMsg) != null)
                 LinkPreviewCard(
                   url: LinkPreviewService.extractFirstUrl(displayMsg)!,
@@ -919,7 +950,23 @@ class MessageBubble extends StatelessWidget {
     );
   }
 
-  Color _senderAccentColor(String senderName) {
+  Color _senderAccentColor(String senderName, {bool isAmoled = false}) {
+    if (isAmoled) {
+      if (senderName == 'Aurex AI') return kAccentVariant;
+      const darkPalette = [
+        Color(0xFF78D7FF),
+        Color(0xFFC4A1FF),
+        Color(0xFFFF98A8),
+        Color(0xFF6FE3B0),
+        Color(0xFFFFC178),
+        Color(0xFF9FB4FF),
+      ];
+      var hash = 0;
+      for (final code in senderName.codeUnits) {
+        hash = (hash * 31 + code) & 0x7fffffff;
+      }
+      return darkPalette[hash % darkPalette.length];
+    }
     if (senderName == 'Aurex AI') return const Color(0xFF14356E);
     const palette = [
       Color(0xFF102A5C),
@@ -936,12 +983,18 @@ class MessageBubble extends StatelessWidget {
     return palette[hash % palette.length];
   }
 
-  Widget _buildGroupSenderHeader(String senderPic, String senderName) {
-    final accent = _senderAccentColor(senderName);
+  Widget _buildGroupSenderHeader(
+    String senderPic,
+    String senderName, {
+    bool isAmoled = false,
+  }) {
+    final accent = _senderAccentColor(senderName, isAmoled: isAmoled);
     return Container(
       padding: const EdgeInsets.fromLTRB(1.5, 2, 7, 2),
       decoration: BoxDecoration(
-        color: Colors.black.withValues(alpha: 0.075),
+        color: isAmoled
+            ? Colors.white.withValues(alpha: 0.08)
+            : Colors.black.withValues(alpha: 0.075),
         borderRadius: BorderRadius.circular(10),
       ),
       child: Row(
@@ -954,6 +1007,8 @@ class MessageBubble extends StatelessWidget {
               height: 18,
               width: 18,
               fit: BoxFit.cover,
+              color:
+                  (isAmoled && senderName == 'Aurex AI') ? Colors.white : null,
               errorWidget: (_, _, _) => const Icon(Icons.person, size: 14),
             ),
           ),
@@ -981,11 +1036,20 @@ class MessageBubble extends StatelessWidget {
     required Color accentColor,
     required BuildContext? context,
   }) {
+    final isAmoled = context != null && AppThemeColors.of(context).isAmoled;
     final quotedImg = MessageParser.parseImageMessage(quotedBody);
-    final tintBg = Colors.black.withValues(alpha: 0.08);
-    final barColor = Colors.black.withValues(alpha: 0.35);
-    final senderColor = Colors.black.withValues(alpha: 0.8);
-    final bodyColor = Colors.black.withValues(alpha: 0.68);
+    final tintBg = isAmoled
+        ? Colors.white.withValues(alpha: 0.07)
+        : Colors.black.withValues(alpha: 0.08);
+    final barColor = isAmoled
+        ? Colors.white.withValues(alpha: 0.42)
+        : Colors.black.withValues(alpha: 0.35);
+    final senderColor = isAmoled
+        ? kAmoledTextPrimary
+        : Colors.black.withValues(alpha: 0.8);
+    final bodyColor = isAmoled
+        ? kAmoledTextSecondary
+        : Colors.black.withValues(alpha: 0.68);
 
     return ClipRRect(
       borderRadius: BorderRadius.circular(10),
@@ -1111,6 +1175,12 @@ class MessageBubble extends StatelessWidget {
       );
     }
 
+    final onDarkBubble = (style.color?.computeLuminance() ?? 0.0) > 0.5;
+    final tokenFg = onDarkBubble ? kAccentVariant : const Color(0xFF0E2A5C);
+    final mentionBg = onDarkBubble
+        ? kAccent.withValues(alpha: 0.18)
+        : const Color(0xFF0E2A5C).withValues(alpha: 0.12);
+
     final spans = <InlineSpan>[];
     var lastEnd = 0;
     for (final m in matches) {
@@ -1135,9 +1205,9 @@ class MessageBubble extends StatelessWidget {
           TextSpan(
             text: cleanUrl,
             style: style.copyWith(
-              color: const Color(0xFF0E2A5C),
+              color: tokenFg,
               decoration: TextDecoration.underline,
-              decorationColor: const Color(0xFF0E2A5C),
+              decorationColor: tokenFg,
               fontWeight: FontWeight.w600,
             ),
             recognizer: maxLines != null
@@ -1157,7 +1227,7 @@ class MessageBubble extends StatelessWidget {
           TextSpan(
             text: token,
             style: style.copyWith(
-              color: const Color(0xFF0E2A5C),
+              color: tokenFg,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -1170,14 +1240,14 @@ class MessageBubble extends StatelessWidget {
             child: Container(
               padding: const EdgeInsets.symmetric(horizontal: 5, vertical: 0.5),
               decoration: BoxDecoration(
-                color: const Color(0xFF0E2A5C).withValues(alpha: 0.12),
+                color: mentionBg,
                 borderRadius: BorderRadius.circular(7),
               ),
               child: Text(
                 token,
                 style: style.copyWith(
                   fontSize: (baseSize - 1.5).clamp(10.0, baseSize),
-                  color: const Color(0xFF0E2A5C),
+                  color: tokenFg,
                   fontWeight: FontWeight.w700,
                 ),
               ),
@@ -1710,6 +1780,68 @@ class _MenuActionTile extends StatelessWidget {
           ],
         ),
       ),
+    );
+  }
+}
+
+class _VanishProgressBar extends StatelessWidget {
+  final VanishPayload payload;
+
+  const _VanishProgressBar({super.key, required this.payload});
+
+  @override
+  Widget build(BuildContext context) {
+    final c = AppThemeColors.of(context);
+    final accent = c.isDark ? kAccent : kLightAppBar;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final totalMs = (payload.ttlSeconds * 1000).clamp(1000, 86400 * 1000);
+    final remainingMs = (payload.expiresAtMs - nowMs).clamp(0, totalMs);
+    final startFrac = (remainingMs / totalMs).clamp(0.0, 1.0);
+
+    return Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          Icons.timer_outlined,
+          size: 11,
+          color: c.isAmoled
+              ? kAmoledTextSecondary
+              : Colors.black.withValues(alpha: 0.50),
+        ),
+        const SizedBox(width: 5),
+        SizedBox(
+          width: 72,
+          child: TweenAnimationBuilder<double>(
+            tween: Tween<double>(begin: startFrac, end: 0.0),
+            duration: Duration(milliseconds: remainingMs),
+            builder: (_, value, _) => ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: SizedBox(
+                height: 3,
+                child: LayoutBuilder(
+                  builder: (_, box) => Stack(
+                    children: [
+                      Container(color: accent.withValues(alpha: 0.16)),
+                      Container(
+                        width: (box.maxWidth * value).clamp(0.0, box.maxWidth),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(4),
+                          gradient: LinearGradient(
+                            colors: [
+                              accent.withValues(alpha: 0.65),
+                              accent,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      ],
     );
   }
 }
