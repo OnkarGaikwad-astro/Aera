@@ -1,6 +1,14 @@
+import 'dart:async';
+import 'dart:convert';
+
 import 'package:aera/core/constants/app_constants.dart';
+import 'package:aera/core/services/app_state.dart';
+import 'package:aera/core/services/auth_service.dart';
+import 'package:aera/core/services/supabase_chat_api.dart';
+import 'package:aera/core/utils/message_parser.dart';
 import 'package:flutter/foundation.dart';
 import 'package:hive_flutter/hive_flutter.dart';
+import 'package:http/http.dart' as http;
 import 'package:supabase_flutter/supabase_flutter.dart';
 
 /// Live message reactions synced over Supabase Realtime Broadcast and cached
@@ -17,6 +25,7 @@ class ReactionService {
       ValueNotifier({});
 
   final Map<String, RealtimeChannel> _channels = {};
+  final Map<String, int> _lastPushMs = {};
 
   void loadFromCache() {
     if (!Hive.isBoxOpen(AppConstants.hiveBoxTheme)) return;
@@ -140,6 +149,108 @@ class ReactionService {
         'emoji': nextEmoji,
       },
     );
+
+    if (nextEmoji.isNotEmpty) {
+      unawaited(
+        _notifyReaction(
+          chatId: chatId,
+          msgId: msgId,
+          reactorEmail: userEmail,
+          emoji: nextEmoji,
+        ),
+      );
+    }
+  }
+
+  Future<void> _notifyReaction({
+    required String chatId,
+    required String msgId,
+    required String reactorEmail,
+    required String emoji,
+  }) async {
+    final cooldownKey = '$chatId|$msgId|$emoji';
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (nowMs - (_lastPushMs[cooldownKey] ?? 0) < 5000) return;
+    _lastPushMs[cooldownKey] = nowMs;
+
+    try {
+      final msgs = AppState.instance.getChatMessages(chatId);
+      Map<String, dynamic>? target;
+      for (final m in msgs) {
+        if (m['conversation_id']?.toString() == msgId) {
+          target = m;
+          break;
+        }
+      }
+      if (target == null) return;
+
+      final authorEmail = target['sender_id']?.toString() ?? '';
+      if (authorEmail.isEmpty ||
+          authorEmail == reactorEmail ||
+          authorEmail == 'Aurex AI' ||
+          authorEmail == 'chatbot') {
+        return;
+      }
+
+      final myName = AuthService.instance.currentDisplayName.isNotEmpty
+          ? AuthService.instance.currentDisplayName
+          : reactorEmail;
+      final myPic = AuthService.instance.currentPhotoUrl.isNotEmpty
+          ? AuthService.instance.currentPhotoUrl
+          : AppConstants.defaultAvatarUrl;
+      final rawMsg = target['msg']?.toString() ?? '';
+      final msgType = target['type']?.toString();
+
+      String preview;
+      if (rawMsg.trim().startsWith('enc:v1:')) {
+        preview = 'a message';
+      } else if (rawMsg.trim().startsWith('{"_v":1,')) {
+        preview = 'a disappearing message';
+      } else if (MessageParser.parseImageMessage(rawMsg, type: msgType) !=
+          null) {
+        preview = 'a photo';
+      } else {
+        final clean =
+            MessageParser.extractDisplayPreview(rawMsg, type: msgType).trim();
+        preview = clean.isEmpty
+            ? 'a message'
+            : '"${clean.length > 42 ? '${clean.substring(0, 42)}…' : clean}"';
+      }
+
+      final contact = AppState.instance.findContactByChatId(chatId);
+      final isGroup = contact?['group'] == true;
+      final bodyText = 'Reacted $emoji to $preview';
+
+      final tokens = await chatApi.getUserTokens(authorEmail);
+      if (tokens.isEmpty) return;
+
+      await Future.wait(
+        tokens.map(
+          (tok) => http.post(
+            Uri.parse(AppConstants.notificationServerUrl),
+            headers: {'Content-Type': 'application/json'},
+            body: jsonEncode({
+              'token': tok,
+              'title': isGroup
+                  ? '${contact?['name']?.toString() ?? 'Group'} • $myName'
+                  : myName,
+              'body': bodyText,
+              'send_id': isGroup ? chatId : reactorEmail,
+              'chat_id': chatId,
+              'sender_id': reactorEmail,
+              'sender_name': myName,
+              'sender_pic': myPic,
+              'extra_data': {
+                'event_type': 'reaction',
+                'chat_id': chatId,
+                'msg_id': msgId,
+                'is_group': isGroup.toString(),
+              },
+            }),
+          ),
+        ),
+      );
+    } catch (_) {}
   }
 
   void _applyReaction(

@@ -25,6 +25,9 @@ class SupabaseChatApi {
 
   static const _deviceIdPrefKey = 'aera_device_id';
   String? _cachedDeviceId;
+  bool? _lastWrittenOnline;
+  int _lastPresenceWriteMs = 0;
+  int _lastSeenWriteMs = 0;
 
   Future<String> _getOrCreateDeviceId() async {
     if (_cachedDeviceId != null && _cachedDeviceId!.isNotEmpty) {
@@ -82,14 +85,12 @@ class SupabaseChatApi {
   String _istNow() =>
       DateFormat('yyyy-MM-dd \n HH:mm:ss').format(DateTime.now());
 
+  /// No-op: Gemini API keys are kept strictly server-side on the Vercel backend
+  /// and are never fetched to client devices. Clears any legacy cached keys.
   Future<void> fetchApiKeys() async {
     try {
-      final response = await _db.from('aurex_api').select('keys');
-      if (response.isEmpty) return;
-      final rawKeys = response.first['keys'];
-      if (rawKeys is List) {
-        final keys = rawKeys.map((e) => e.toString()).toList();
-        AppState.instance.updateApiKeys(keys);
+      if (AppState.instance.apiKeys.value.isNotEmpty) {
+        AppState.instance.updateApiKeys(const []);
       }
     } catch (_) {}
   }
@@ -200,6 +201,9 @@ class SupabaseChatApi {
 
   Future<void> updateLastSeen(String userId) async {
     if (userId.isEmpty) return;
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (nowMs - _lastSeenWriteMs < 45000) return;
+    _lastSeenWriteMs = nowMs;
     try {
       await _db
           .from('users')
@@ -322,6 +326,14 @@ class SupabaseChatApi {
     if (user == null) return;
     // Update locally first
     AppState.instance.setUserPresenceLocally(user, true);
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (_lastWrittenOnline == true && nowMs - _lastPresenceWriteMs < 45000) {
+      return;
+    }
+    _lastWrittenOnline = true;
+    _lastPresenceWriteMs = nowMs;
+
     try {
       await _db.from('user_presence').upsert({
         'user_id': user,
@@ -351,6 +363,14 @@ class SupabaseChatApi {
     if (user == null) return;
     // Update locally first
     AppState.instance.setUserPresenceLocally(user, false);
+
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    if (_lastWrittenOnline == false && nowMs - _lastPresenceWriteMs < 15000) {
+      return;
+    }
+    _lastWrittenOnline = false;
+    _lastPresenceWriteMs = nowMs;
+
     try {
       await _db
           .from('user_presence')

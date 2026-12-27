@@ -124,7 +124,7 @@ class _MyAppState extends State<MyApp> with WidgetsBindingObserver {
     if (!kIsWeb) {
       ShareIntentService.instance.initialize();
     }
-    _presenceHeartbeat = Timer.periodic(const Duration(seconds: 30), (_) {
+    _presenceHeartbeat = Timer.periodic(const Duration(seconds: 60), (_) {
       if (AuthService.instance.isLoggedIn) {
         chatApi.setOnline();
       }
