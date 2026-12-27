@@ -1,6 +1,7 @@
 import 'dart:async';
 
 import 'package:aera/core/constants/app_constants.dart';
+import 'package:aera/core/services/scheduled_message_service.dart';
 import 'package:aera/core/services/avatar_cache_service.dart';
 import 'package:aera/core/services/chat_image_cache_service.dart';
 import 'package:aera/core/utils/message_parser.dart';
@@ -664,6 +665,12 @@ class AppState {
     currentChats[chatId] = updatedChat;
     allChats.value = {'chats': currentChats};
     Hive.box(AppConstants.hiveBoxMessages).put(chatId, updatedChat);
+    if (message['user_sent'] == 'yes' && message['type'] != 'temp') {
+      ScheduledMessageService.instance.markDelivered(
+        chatId: chatId,
+        msg: message['msg']?.toString() ?? '',
+      );
+    }
     unawaited(ChatImageCacheService.instance.cacheMessageImage(message));
   }
 
@@ -696,6 +703,12 @@ class AppState {
     currentChats[chatId] = updatedChat;
     allChats.value = {'chats': currentChats};
     Hive.box(AppConstants.hiveBoxMessages).put(chatId, updatedChat);
+    if (message['user_sent'] == 'yes' && message['type'] != 'temp') {
+      ScheduledMessageService.instance.markDelivered(
+        chatId: chatId,
+        msg: message['msg']?.toString() ?? '',
+      );
+    }
     unawaited(ChatImageCacheService.instance.cacheMessageImage(message));
   }
 

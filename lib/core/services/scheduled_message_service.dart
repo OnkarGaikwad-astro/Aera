@@ -51,7 +51,7 @@ class ScheduledMessageService {
     unawaited(syncFromServer());
     dispatchDue();
     _scheduleNextWakeup();
-    _timer = Timer.periodic(const Duration(seconds: 15), (_) {
+    _timer = Timer.periodic(const Duration(seconds: 30), (_) {
       unawaited(syncFromServer());
       dispatchDue();
     });
@@ -70,8 +70,11 @@ class ScheduledMessageService {
     final soonest =
         ((items.value.first['scheduled_at_ms'] as num?)?.toInt() ?? 0);
     final waitMs = soonest - DateTime.now().millisecondsSinceEpoch;
+    // Only schedule a one-shot wakeup for FUTURE messages to avoid tight polling
+    // loops when a message is already overdue waiting for pg_cron.
+    if (waitMs <= 0) return;
     final delay = Duration(
-      milliseconds: (waitMs + 1500).clamp(1500, 60000),
+      milliseconds: (waitMs + 2000).clamp(2000, 60000),
     );
     _wakeupTimer = Timer(delay, () {
       unawaited(syncFromServer());
@@ -231,6 +234,28 @@ class ScheduledMessageService {
     if (match.isEmpty) return;
     cancelScheduled(id);
     await _dispatchOne(match.first);
+  }
+
+  /// Immediately clears a matching scheduled bubble the instant the real
+  /// message arrives over Realtime (zero extra API requests).
+  void markDelivered({
+    required String chatId,
+    required String msg,
+  }) {
+    if (items.value.isEmpty) return;
+    final trimmed = msg.trim();
+    final nowMs = DateTime.now().millisecondsSinceEpoch;
+    final next = items.value.where((e) {
+      final matches = e['chat_id']?.toString() == chatId &&
+          (e['msg']?.toString().trim() ?? '') == trimmed &&
+          ((e['scheduled_at_ms'] as num?)?.toInt() ?? 0) <= nowMs + 15000;
+      return !matches;
+    }).toList();
+    if (next.length != items.value.length) {
+      items.value = next;
+      _save();
+      _scheduleNextWakeup();
+    }
   }
 
   /// Only client-dispatches local-only (unsynced) rows when the server table is
