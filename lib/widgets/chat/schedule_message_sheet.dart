@@ -16,11 +16,6 @@ Future<void> showScheduleMessageSheet(
 
   final options = <({String label, String subtitle, DateTime when})>[
     (
-      label: 'In 10 seconds (Debug)',
-      subtitle: 'Quick test',
-      when: now.add(const Duration(seconds: 10)),
-    ),
-    (
       label: 'In 1 minute',
       subtitle: ScheduledMessageService.formatWhen(
         now.add(const Duration(minutes: 1)).millisecondsSinceEpoch,
