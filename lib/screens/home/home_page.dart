@@ -5,6 +5,7 @@ import 'package:aera/core/services/ai_service.dart';
 import 'package:aera/core/services/app_state.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/call_service.dart';
+import 'package:aera/core/services/notes_service.dart';
 import 'package:aera/core/services/share_intent_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
@@ -20,6 +21,7 @@ import 'package:aera/screens/settings/about_developer_page.dart';
 import 'package:aera/screens/settings/settings_page.dart';
 import 'package:aera/widgets/common/network_status_strip.dart';
 import 'package:aera/widgets/common/wallpaper_background.dart';
+import 'package:aera/widgets/home/aera_notes_strip.dart';
 import 'package:aera/widgets/local_image_preview.dart';
 import 'package:aera/widgets/snapchat_refresh.dart';
 import 'package:aera/widgets/user_avatar.dart';
@@ -75,6 +77,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
     }
 
     _initializeHome();
+    NotesService.instance.subscribe();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final mq = MediaQuery.of(context);
@@ -1474,6 +1477,14 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                                               )
                                             : const SizedBox.shrink(),
                                   ),
+                                  if (!_showSearch)
+                                    AeraNotesStrip(
+                                      contacts: list
+                                          .whereType<Map>()
+                                          .map((e) =>
+                                              Map<String, dynamic>.from(e))
+                                          .toList(),
+                                    ),
                                   AnimatedSize(
                                     duration: const Duration(milliseconds: 220),
                                     curve: Curves.easeOutCubic,

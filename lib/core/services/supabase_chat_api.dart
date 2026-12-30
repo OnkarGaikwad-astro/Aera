@@ -1100,4 +1100,40 @@ class SupabaseChatApi {
         );
     return _db.storage.from('images').getPublicUrl('uploads/$name');
   }
+
+  /// Uploads a compressed voice note (m4a/webm/ogg/wav) to Supabase Storage.
+  /// Reuses the existing `images` bucket under `voice/` so no extra bucket
+  /// setup is required.
+  Future<String> uploadAudioBytes(
+    Uint8List bytes, {
+    String extension = 'm4a',
+  }) async {
+    final ext = extension.toLowerCase().replaceAll('.', '');
+    final safeExt = (ext == 'webm' ||
+            ext == 'ogg' ||
+            ext == 'wav' ||
+            ext == 'mp3' ||
+            ext == 'aac')
+        ? ext
+        : 'm4a';
+    final contentType = safeExt == 'webm'
+        ? 'audio/webm'
+        : safeExt == 'ogg'
+            ? 'audio/ogg'
+            : safeExt == 'wav'
+                ? 'audio/wav'
+                : safeExt == 'mp3'
+                    ? 'audio/mpeg'
+                    : safeExt == 'aac'
+                        ? 'audio/aac'
+                        : 'audio/mp4';
+    final name =
+        '${DateTime.now().microsecondsSinceEpoch}_${_uploadSeq++}.$safeExt';
+    await _db.storage.from('images').uploadBinary(
+          'voice/$name',
+          bytes,
+          fileOptions: FileOptions(contentType: contentType),
+        );
+    return _db.storage.from('images').getPublicUrl('voice/$name');
+  }
 }

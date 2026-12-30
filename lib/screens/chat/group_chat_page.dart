@@ -7,6 +7,7 @@ import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/call_service.dart';
 import 'package:aera/core/services/media_service.dart';
 import 'package:aera/core/services/notification_service.dart';
+import 'package:aera/core/services/pinned_message_service.dart';
 import 'package:aera/core/services/reaction_service.dart';
 import 'package:aera/core/services/scheduled_message_service.dart';
 import 'package:aera/core/services/sound_service.dart';
@@ -93,6 +94,7 @@ class _GroupChatPageState extends State<GroupChatPage>
     _myName = AuthService.instance.currentDisplayName;
     NotificationService.instance.setActiveChat(widget.chatId);
     ReactionService.instance.subscribeChat(widget.chatId);
+    PinnedMessageService.instance.subscribeChat(widget.chatId);
 
     _resolveGroupName();
     _loadMemberCount();
@@ -671,6 +673,7 @@ class _GroupChatPageState extends State<GroupChatPage>
       NotificationService.instance.setActiveChat(null);
     }
     ReactionService.instance.unsubscribeChat(widget.chatId);
+    PinnedMessageService.instance.unsubscribeChat(widget.chatId);
     WidgetsBinding.instance.removeObserver(this);
     _typingTimer?.cancel();
     for (final timer in _typingExpiryTimers.values) {
@@ -1336,6 +1339,80 @@ class _GroupChatPageState extends State<GroupChatPage>
                           MediaQuery.paddingOf(context).top + kToolbarHeight,
                     ),
                     const NetworkStatusStrip(),
+                    ValueListenableBuilder<Map<String, Map<String, dynamic>>>(
+                      valueListenable:
+                          PinnedMessageService.instance.pinnedByChat,
+                      builder: (_, _, _) {
+                        final pin = PinnedMessageService.instance
+                            .forChat(widget.chatId);
+                        if (pin == null) return const SizedBox.shrink();
+                        final pinMsgId = pin['msg_id']?.toString() ?? '';
+                        final preview = pin['preview']?.toString() ?? '';
+                        final sender = pin['sender_name']?.toString() ?? '';
+                        final accent = c.isDark ? kAccent : kLightAppBar;
+                        return InkWell(
+                          onTap: () => _jumpToMessageById(pinMsgId),
+                          child: Container(
+                            width: double.infinity,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 7,
+                            ),
+                            decoration: BoxDecoration(
+                              color: c.isDark
+                                  ? (c.isAmoled
+                                      ? const Color(0xFF0E0E0E)
+                                      : const Color(0xFF132240))
+                                  : const Color(0xFFE6D9C6),
+                              border: Border(
+                                bottom: BorderSide(
+                                  color: c.divider,
+                                  width: 0.7,
+                                ),
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  Icons.push_pin_rounded,
+                                  size: 14,
+                                  color: accent,
+                                ),
+                                const SizedBox(width: 8),
+                                Expanded(
+                                  child: Text(
+                                    sender.isNotEmpty
+                                        ? '$sender: $preview'
+                                        : preview,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: GoogleFonts.exo2(
+                                      fontSize: 12,
+                                      color: c.textPrimary,
+                                      fontWeight: FontWeight.w500,
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  padding: EdgeInsets.zero,
+                                  constraints: const BoxConstraints(
+                                    minWidth: 26,
+                                    minHeight: 26,
+                                  ),
+                                  onPressed: () => PinnedMessageService.instance
+                                      .unpinMessage(widget.chatId),
+                                  icon: Icon(
+                                    Icons.close_rounded,
+                                    size: 15,
+                                    color: c.textSecondary,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
                     ValueListenableBuilder<List<Map<String, dynamic>>>(
                       valueListenable: ScheduledMessageService.instance.items,
                       builder: (_, _, _) {
@@ -1681,6 +1758,25 @@ class _GroupChatPageState extends State<GroupChatPage>
                     hintText: 'Send across galaxy . . .',
                     onChanged: _onTypingChanged,
                     onSend: _handleSend,
+                    onSendVoiceNote: (bytes, ext, dur, wf) async {
+                      final url = await chatApi.uploadAudioBytes(
+                        bytes,
+                        extension: ext,
+                      );
+                      final encoded = MessageParser.encodeVoiceMessage(
+                        url,
+                        dur,
+                        waveform: wf,
+                      );
+                      SoundService.instance.playSendPop();
+                      await SyncQueueService.instance.enqueueGroupMessage(
+                        chatId: widget.chatId,
+                        senderEmail: _myEmail,
+                        groupName: _groupName,
+                        msg: encoded,
+                        type: 'audio',
+                      );
+                    },
                     onLongPressSend: () {
                       final draft = _msgController.text.trim();
                       if (draft.isEmpty) {

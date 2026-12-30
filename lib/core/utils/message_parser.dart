@@ -9,6 +9,18 @@ class ParsedImageMessage {
   const ParsedImageMessage({required this.imageUrl, required this.caption});
 }
 
+class ParsedVoiceMessage {
+  final String audioUrl;
+  final int durationSeconds;
+  final List<int> waveform;
+
+  const ParsedVoiceMessage({
+    required this.audioUrl,
+    required this.durationSeconds,
+    this.waveform = const [],
+  });
+}
+
 class ParsedReplyMessage {
   final String senderName;
   final String quotedBody;
@@ -46,6 +58,60 @@ class MessageParser {
   static bool isImageMessage(String msg, {String? type}) {
     if (type == 'image') return true;
     return parseImageMessage(msg, type: type) != null;
+  }
+
+  static bool isVoiceMessage(String msg, {String? type}) {
+    if (type == 'audio' || type == 'voice') return true;
+    return parseVoiceMessage(msg, type: type) != null;
+  }
+
+  static ParsedVoiceMessage? parseVoiceMessage(String raw, {String? type}) {
+    final json = _tryDecodeJsonMap(raw);
+    if (json != null) {
+      final url = json['audio_url']?.toString().trim() ?? '';
+      if (url.isNotEmpty) {
+        final dur = int.tryParse(json['dur']?.toString() ?? '') ?? 0;
+        final rawWf = json['wf'];
+        final wf = <int>[];
+        if (rawWf is List) {
+          for (final item in rawWf) {
+            final v = int.tryParse(item.toString());
+            if (v != null) wf.add(v.clamp(10, 100));
+          }
+        }
+        return ParsedVoiceMessage(
+          audioUrl: url,
+          durationSeconds: dur.clamp(0, 3600),
+          waveform: wf,
+        );
+      }
+    }
+    if (type == 'audio' || type == 'voice') {
+      final trimmed = raw.trim();
+      if (trimmed.startsWith('http://') || trimmed.startsWith('https://')) {
+        return ParsedVoiceMessage(audioUrl: trimmed, durationSeconds: 0);
+      }
+    }
+    return null;
+  }
+
+  static String encodeVoiceMessage(
+    String audioUrl,
+    int durationSeconds, {
+    List<int>? waveform,
+  }) {
+    return jsonEncode({
+      'audio_url': audioUrl,
+      'dur': durationSeconds,
+      if (waveform != null && waveform.isNotEmpty) 'wf': waveform,
+    });
+  }
+
+  static String formatDuration(int totalSeconds) {
+    final s = totalSeconds.clamp(0, 35999);
+    final mins = s ~/ 60;
+    final secs = s % 60;
+    return '$mins:${secs.toString().padLeft(2, '0')}';
   }
 
   static bool isReplyMessage(String msg, {String? type}) {
@@ -150,6 +216,12 @@ class MessageParser {
     if (isReplyMessage(raw, type: type)) {
       return parseReplyMessage(raw).replyBody;
     }
+    final voice = parseVoiceMessage(raw, type: type);
+    if (voice != null) {
+      return voice.durationSeconds > 0
+          ? 'Voice note (${formatDuration(voice.durationSeconds)})'
+          : 'Voice note';
+    }
     final img = parseImageMessage(raw, type: type);
     if (img != null) {
       return img.caption.isNotEmpty ? img.caption : 'Photo';
@@ -180,6 +252,12 @@ class MessageParser {
         return replyImg.caption.isNotEmpty ? replyImg.caption : 'Photo';
       }
       return reply.replyBody.isEmpty ? 'Send first message' : reply.replyBody;
+    }
+    final voice = parseVoiceMessage(raw, type: type);
+    if (voice != null) {
+      return voice.durationSeconds > 0
+          ? 'Voice note (${formatDuration(voice.durationSeconds)})'
+          : 'Voice note';
     }
     final img = parseImageMessage(raw, type: type);
     if (img != null) {

@@ -2,6 +2,7 @@ import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/constants/app_constants.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/link_preview_service.dart';
+import 'package:aera/core/services/pinned_message_service.dart';
 import 'package:aera/core/services/reaction_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/vanish_service.dart';
@@ -9,6 +10,7 @@ import 'package:aera/core/services/vault_service.dart';
 import 'package:aera/core/utils/message_parser.dart';
 import 'package:aera/widgets/cached_chat_image.dart';
 import 'package:aera/widgets/chat/link_preview_card.dart';
+import 'package:aera/widgets/chat/voice_note_bubble.dart';
 import 'package:aera/widgets/local_image_preview.dart';
 import 'package:aera/widgets/user_avatar.dart';
 import 'package:cached_network_image/cached_network_image.dart';
@@ -636,6 +638,80 @@ class MessageBubble extends StatelessWidget {
     final String headerName = isAurexAi ? 'Aurex AI' : senderName;
     final String displayMsg =
         isAurexAi ? rawMsg.replaceFirst(RegExp(r'^Aurex AI\s+'), '') : rawMsg;
+
+    final parsedVoice = parsedReply == null && parsedImage == null
+        ? MessageParser.parseVoiceMessage(
+            rawMsg,
+            type: message['type']?.toString(),
+          )
+        : null;
+    if (parsedVoice != null) {
+      return Align(
+        alignment: isSentByMe ? Alignment.centerRight : Alignment.centerLeft,
+        child: Padding(
+          padding: EdgeInsets.only(
+            bottom: sameNextSender ? 3 : 10,
+            right: isSentByMe ? 12 : 48,
+            left: isSentByMe ? 48 : 12,
+          ),
+          child: Container(
+            padding: const EdgeInsets.fromLTRB(10, 9, 12, 8),
+            decoration: BoxDecoration(
+              color: bubbleColor,
+              borderRadius: BorderRadius.only(
+                topLeft: Radius.circular(
+                  !isSentByMe && samePrevSender ? 6 : 16,
+                ),
+                topRight: Radius.circular(
+                  isSentByMe && samePrevSender ? 6 : 16,
+                ),
+                bottomLeft: Radius.circular(
+                  !isSentByMe ? (sameNextSender ? 6 : 4) : 16,
+                ),
+                bottomRight: Radius.circular(
+                  isSentByMe ? (sameNextSender ? 6 : 4) : 16,
+                ),
+              ),
+              border: c.isDark
+                  ? Border.all(
+                      color: Colors.white.withValues(alpha: c.isAmoled ? 0.08 : 0.06),
+                      width: 0.7,
+                    )
+                  : Border.all(color: c.border.withValues(alpha: 0.6), width: 0.7),
+            ),
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (showGroupSender) ...[
+                  Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      UserAvatar(imageUrl: senderPic, size: 18),
+                      const SizedBox(width: 6),
+                      Text(
+                        headerName.isNotEmpty ? headerName : 'Member',
+                        style: GoogleFonts.exo2(
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                          color: c.isDark ? kAccent : kPrimaryVariant,
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 6),
+                ],
+                VoiceNoteBubble(
+                  voice: parsedVoice,
+                  isSentByMe: isSentByMe,
+                  seenDot: seenDot,
+                ),
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     if (parsedReply != null) {
       final quotedSender =
@@ -1299,9 +1375,15 @@ class MessageBubble extends StatelessWidget {
       if (timeStr.isNotEmpty) timeStr,
     ].join(' • ');
 
-    final textToCopy = parsedImage != null
-        ? parsedImage.caption
-        : (parsedReply?.replyBody ?? rawMsg);
+    final parsedVoice = MessageParser.parseVoiceMessage(
+      rawMsg,
+      type: message['type']?.toString(),
+    );
+    final textToCopy = parsedVoice != null
+        ? 'Voice note (${MessageParser.formatDuration(parsedVoice.durationSeconds)})'
+        : (parsedImage != null
+            ? parsedImage.caption
+            : (parsedReply?.replyBody ?? rawMsg));
 
     final screenSize = MediaQuery.of(context).size;
     const double menuWidth = 216;
@@ -1403,6 +1485,28 @@ class MessageBubble extends StatelessWidget {
                           label: 'Save Image',
                           onTap: () => Navigator.pop(dialogContext, 'save_img'),
                         ),
+                      if (message['conversation_id'] != null &&
+                          (message['chat_id']?.toString() ?? '').isNotEmpty) ...[
+                        () {
+                          final cid = message['chat_id'].toString();
+                          final mid = message['conversation_id'].toString();
+                          final isPinned = PinnedMessageService.instance
+                                  .forChat(cid)?['msg_id']
+                                  ?.toString() ==
+                              mid;
+                          return _MenuActionTile(
+                            icon: isPinned
+                                ? Icons.push_pin_rounded
+                                : Icons.push_pin_outlined,
+                            iconColor: c.textPrimary,
+                            label: isPinned ? 'Unpin' : 'Pin',
+                            onTap: () => Navigator.pop(
+                              dialogContext,
+                              isPinned ? 'unpin' : 'pin',
+                            ),
+                          );
+                        }(),
+                      ],
                       if (onSelect != null &&
                           message['conversation_id'] != null)
                         _MenuActionTile(
@@ -1478,6 +1582,31 @@ class MessageBubble extends StatelessWidget {
         onReply();
       } else if (value == 'select') {
         onSelect?.call();
+      } else if (value == 'pin') {
+        final cid = message['chat_id']?.toString() ?? '';
+        final mid = message['conversation_id']?.toString() ?? '';
+        final sender = message['user_sent'] == 'yes'
+            ? 'You'
+            : (message['sender_name']?.toString() ?? 'User');
+        final raw = message['msg']?.toString() ?? '';
+        final preview = raw.trim().startsWith('enc:v1:')
+            ? 'Encrypted message'
+            : raw.trim().startsWith('{"_v":1,')
+                ? 'Disappearing message'
+                : MessageParser.extractDisplayPreview(
+                    raw,
+                    type: message['type']?.toString(),
+                  );
+        PinnedMessageService.instance.pinMessage(
+          chatId: cid,
+          msgId: mid,
+          preview: preview,
+          senderName: sender,
+          pinnedBy: AuthService.instance.currentEmail ?? '',
+        );
+      } else if (value == 'unpin') {
+        final cid = message['chat_id']?.toString() ?? '';
+        PinnedMessageService.instance.unpinMessage(cid);
       } else if (value == 'copy') {
         await Clipboard.setData(ClipboardData(text: textToCopy));
         if (context.mounted) {
