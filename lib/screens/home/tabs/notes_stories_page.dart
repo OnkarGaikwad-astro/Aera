@@ -3,7 +3,7 @@ import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/notes_service.dart';
 import 'package:aera/core/services/stories_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
-import 'package:aera/screens/chat/chat_page.dart';
+import 'package:aera/core/utils/contextual_reply_helper.dart';
 import 'package:aera/widgets/cached_chat_image.dart';
 import 'package:aera/widgets/local_image_preview.dart';
 import 'package:aera/widgets/user_avatar.dart';
@@ -533,6 +533,151 @@ class _NotesStoriesPageState extends State<NotesStoriesPage> {
     );
   }
 
+  void _showNoteReplySheet(AeraNote note) {
+    final c = AppThemeColors.of(context);
+    final ctrl = TextEditingController();
+    bool sending = false;
+
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: c.surface,
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(22)),
+      ),
+      builder: (sheetCtx) => StatefulBuilder(
+        builder: (ctx, setSheetState) => SafeArea(
+          child: Padding(
+            padding: EdgeInsets.fromLTRB(
+              18,
+              12,
+              18,
+              16 + MediaQuery.viewInsetsOf(ctx).bottom,
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Center(
+                  child: Container(
+                    width: 34,
+                    height: 3.5,
+                    decoration: BoxDecoration(
+                      color: c.border,
+                      borderRadius: BorderRadius.circular(2),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Text(
+                  'Reply to ${note.userName.split(' ').first}\'s note',
+                  style: GoogleFonts.josefinSans(
+                    fontSize: 16.5,
+                    fontWeight: FontWeight.w700,
+                    color: c.textPrimary,
+                  ),
+                ),
+                const SizedBox(height: 6),
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 9,
+                  ),
+                  decoration: BoxDecoration(
+                    color: c.inputBg,
+                    borderRadius: BorderRadius.circular(12),
+                  ),
+                  child: Text(
+                    '"${note.text}"',
+                    style: GoogleFonts.josefinSans(
+                      fontSize: 13.5,
+                      fontStyle: FontStyle.italic,
+                      color: c.textSecondary,
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 12),
+                Row(
+                  children: [
+                    Expanded(
+                      child: TextField(
+                        controller: ctrl,
+                        autofocus: true,
+                        style: GoogleFonts.josefinSans(color: c.textPrimary),
+                        decoration: InputDecoration(
+                          isDense: true,
+                          hintText: 'Write a reply...',
+                          hintStyle:
+                              GoogleFonts.josefinSans(color: c.textSecondary),
+                          filled: true,
+                          fillColor: c.inputBg,
+                          border: OutlineInputBorder(
+                            borderRadius: BorderRadius.circular(14),
+                            borderSide: BorderSide.none,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 8),
+                    SizedBox(
+                      height: 44,
+                      width: 44,
+                      child: ElevatedButton(
+                        style: ElevatedButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                          backgroundColor: c.buttonBg,
+                          foregroundColor: c.buttonFg,
+                          elevation: 0,
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        onPressed: sending
+                            ? null
+                            : () async {
+                                final txt = ctrl.text.trim();
+                                if (txt.isEmpty) return;
+                                setSheetState(() => sending = true);
+                                await sendContextualChatReply(
+                                  peerId: note.userId,
+                                  peerName: note.userName,
+                                  quotedLabel: 'Note: ${note.text}',
+                                  replyText: txt,
+                                );
+                                if (ctx.mounted) Navigator.pop(ctx);
+                                if (mounted) {
+                                  ScaffoldMessenger.of(context).showSnackBar(
+                                    SnackBar(
+                                      content: Text(
+                                        'Sent reply to ${note.userName.split(' ').first}',
+                                      ),
+                                      duration: const Duration(seconds: 2),
+                                    ),
+                                  );
+                                }
+                              },
+                        child: sending
+                            ? SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: c.buttonFg,
+                                ),
+                              )
+                            : const Icon(Icons.send_rounded, size: 18),
+                      ),
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
   String _elapsedFromExpiry(int expiresAtMs) {
     final createdAtMs = expiresAtMs - NotesService.ttlMs;
     final diff = DateTime.now().millisecondsSinceEpoch - createdAtMs;
@@ -630,7 +775,7 @@ class _NotesStoriesPageState extends State<NotesStoriesPage> {
                   );
 
                 return SizedBox(
-                  height: 148,
+                  height: 168,
                   child: ListView.separated(
                     scrollDirection: Axis.horizontal,
                     physics: const BouncingScrollPhysics(),
@@ -648,7 +793,7 @@ class _NotesStoriesPageState extends State<NotesStoriesPage> {
                               _showAddStorySheet();
                             },
                             child: Container(
-                              width: 98,
+                              width: 108,
                               decoration: BoxDecoration(
                                 borderRadius: BorderRadius.circular(18),
                                 border: Border.all(color: dividerColor),
@@ -716,16 +861,29 @@ class _NotesStoriesPageState extends State<NotesStoriesPage> {
                           hasUnviewed ? firstUnviewed : 0,
                         ),
                         child: Container(
-                          width: 98,
-                          clipBehavior: Clip.antiAlias,
+                          width: 108,
+                          padding: EdgeInsets.all(hasUnviewed ? 2.2 : 0),
                           decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(18),
-                            gradient: LinearGradient(
-                              colors: grad,
-                              begin: Alignment.topLeft,
-                              end: Alignment.bottomRight,
-                            ),
+                            borderRadius: BorderRadius.circular(20),
+                            border: hasUnviewed
+                                ? Border.all(
+                                    color: c.isDark
+                                        ? (c.isAmoled ? Colors.white : kAccent)
+                                        : kLightAppBar,
+                                    width: 1.8,
+                                  )
+                                : null,
                           ),
+                          child: Container(
+                            clipBehavior: Clip.antiAlias,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(17.5),
+                              gradient: LinearGradient(
+                                colors: grad,
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                              ),
+                            ),
                           child: Stack(
                             fit: StackFit.expand,
                             children: [
@@ -799,7 +957,8 @@ class _NotesStoriesPageState extends State<NotesStoriesPage> {
                             ],
                           ),
                         ),
-                      );
+                      ),
+                    );
                     },
                   ),
                 );
@@ -972,13 +1131,7 @@ class _NotesStoriesPageState extends State<NotesStoriesPage> {
                               borderRadius: BorderRadius.circular(14),
                               onTap: () {
                                 HapticFeedback.selectionClick();
-                                Navigator.push(
-                                  context,
-                                  MaterialPageRoute(
-                                    builder: (_) =>
-                                        ChatPage(contactId: others[i].userId),
-                                  ),
-                                );
+                                _showNoteReplySheet(others[i]);
                               },
                               child: Padding(
                                 padding: const EdgeInsets.symmetric(
@@ -1036,6 +1189,9 @@ class _StoryViewerPageState extends State<_StoryViewerPage>
     with SingleTickerProviderStateMixin {
   late int _index;
   late final AnimationController _controller;
+  final TextEditingController _replyCtrl = TextEditingController();
+  final FocusNode _replyFocus = FocusNode();
+  bool _sendingReply = false;
 
   @override
   void initState() {
@@ -1049,7 +1205,40 @@ class _StoryViewerPageState extends State<_StoryViewerPage>
           _next();
         }
       });
+    _replyFocus.addListener(() {
+      if (!mounted) return;
+      if (_replyFocus.hasFocus) {
+        _controller.stop();
+      } else if (_controller.value < 1.0) {
+        _controller.forward();
+      }
+    });
     _startCurrent();
+  }
+
+  Future<void> _sendReply(AeraStory story) async {
+    final text = _replyCtrl.text.trim();
+    if (text.isEmpty || _sendingReply) return;
+    setState(() => _sendingReply = true);
+    await sendContextualChatReply(
+      peerId: story.userId,
+      peerName: story.userName,
+      quotedLabel: story.text.isNotEmpty
+          ? 'Story: ${story.text}'
+          : 'Story photo',
+      quotedImageUrl: story.isPhoto ? story.imageUrl : null,
+      replyText: text,
+    );
+    if (!mounted) return;
+    _replyCtrl.clear();
+    _replyFocus.unfocus();
+    setState(() => _sendingReply = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Replied to ${story.userName.split(' ').first}'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
   }
 
   void _startCurrent() {
@@ -1079,6 +1268,8 @@ class _StoryViewerPageState extends State<_StoryViewerPage>
 
   @override
   void dispose() {
+    _replyFocus.dispose();
+    _replyCtrl.dispose();
     _controller.dispose();
     super.dispose();
   }
@@ -1087,11 +1278,17 @@ class _StoryViewerPageState extends State<_StoryViewerPage>
   Widget build(BuildContext context) {
     final story = widget.stories[_index];
     final grad = widget.gradients[story.paletteIndex];
+    final myEmail = AuthService.instance.currentEmail ?? '';
+    final canReply = story.userId != myEmail;
 
     return Scaffold(
       backgroundColor: Colors.black,
       body: GestureDetector(
         onTapUp: (d) {
+          if (_replyFocus.hasFocus) {
+            _replyFocus.unfocus();
+            return;
+          }
           final w = MediaQuery.sizeOf(context).width;
           if (d.globalPosition.dx < w * 0.35) {
             _prev();
@@ -1133,7 +1330,12 @@ class _StoryViewerPageState extends State<_StoryViewerPage>
                 ),
               SafeArea(
                 child: Padding(
-                  padding: const EdgeInsets.fromLTRB(14, 10, 14, 16),
+                  padding: EdgeInsets.fromLTRB(
+                    14,
+                    10,
+                    14,
+                    12 + MediaQuery.viewInsetsOf(context).bottom,
+                  ),
                   child: Column(
                     children: [
                       Row(
@@ -1176,19 +1378,41 @@ class _StoryViewerPageState extends State<_StoryViewerPage>
                           ),
                           const SizedBox(width: 10),
                           Expanded(
-                            child: Text(
-                              story.userName,
-                              style: GoogleFonts.josefinSans(
-                                color: Colors.white,
-                                fontSize: 15.5,
-                                fontWeight: FontWeight.w700,
-                                shadows: const [
-                                  Shadow(
-                                    color: Colors.black54,
-                                    blurRadius: 8,
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  story.userName,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: GoogleFonts.josefinSans(
+                                    color: Colors.white,
+                                    fontSize: 15.5,
+                                    fontWeight: FontWeight.w700,
+                                    shadows: const [
+                                      Shadow(
+                                        color: Colors.black54,
+                                        blurRadius: 8,
+                                      ),
+                                    ],
                                   ),
-                                ],
-                              ),
+                                ),
+                                Text(
+                                  () {
+                                    final diff = DateTime.now()
+                                            .millisecondsSinceEpoch -
+                                        story.createdAtMs;
+                                    if (diff < 60000) return 'Just now';
+                                    final mins = diff ~/ 60000;
+                                    if (mins < 60) return '${mins}m ago';
+                                    return '${mins ~/ 60}h ago';
+                                  }(),
+                                  style: GoogleFonts.exo2(
+                                    color: Colors.white70,
+                                    fontSize: 11,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                           IconButton(
@@ -1201,7 +1425,7 @@ class _StoryViewerPageState extends State<_StoryViewerPage>
                         ],
                       ),
                       const Spacer(),
-                      if (story.isPhoto && story.text.isNotEmpty)
+                      if (story.isPhoto && story.text.isNotEmpty) ...[
                         Container(
                           width: double.infinity,
                           padding: const EdgeInsets.symmetric(
@@ -1218,6 +1442,68 @@ class _StoryViewerPageState extends State<_StoryViewerPage>
                             style: GoogleFonts.josefinSans(
                               color: Colors.white,
                               fontSize: 15,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 10),
+                      ],
+                      if (canReply)
+                        GestureDetector(
+                          onTap: () {},
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.5),
+                              borderRadius: BorderRadius.circular(24),
+                              border: Border.all(color: Colors.white24),
+                            ),
+                            child: Row(
+                              children: [
+                                Expanded(
+                                  child: TextField(
+                                    controller: _replyCtrl,
+                                    focusNode: _replyFocus,
+                                    textInputAction: TextInputAction.send,
+                                    onSubmitted: (_) => _sendReply(story),
+                                    style: GoogleFonts.josefinSans(
+                                      color: Colors.white,
+                                      fontSize: 14.5,
+                                    ),
+                                    cursorColor: Colors.white,
+                                    decoration: InputDecoration(
+                                      isDense: true,
+                                      border: InputBorder.none,
+                                      hintText: 'Reply to story...',
+                                      hintStyle: GoogleFonts.josefinSans(
+                                        color: Colors.white60,
+                                        fontSize: 14,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                IconButton(
+                                  icon: _sendingReply
+                                      ? const SizedBox(
+                                          width: 16,
+                                          height: 16,
+                                          child: CircularProgressIndicator(
+                                            strokeWidth: 2,
+                                            color: Colors.white,
+                                          ),
+                                        )
+                                      : const Icon(
+                                          Icons.send_rounded,
+                                          color: Colors.white,
+                                          size: 20,
+                                        ),
+                                  onPressed: _sendingReply
+                                      ? null
+                                      : () => _sendReply(story),
+                                ),
+                              ],
                             ),
                           ),
                         ),

@@ -47,6 +47,7 @@ class AppState {
       ValueNotifier<bool>(true);
   final ValueNotifier<bool> swipeToReplyEnabled = ValueNotifier<bool>(true);
   final ValueNotifier<bool> showOnlineStrip = ValueNotifier<bool>(false);
+  final ValueNotifier<bool> showHomeNotes = ValueNotifier<bool>(false);
   final ValueNotifier<bool> smartBubbleGrouping = ValueNotifier<bool>(false);
   final ValueNotifier<int> imageQuality = ValueNotifier<int>(35);
   final ValueNotifier<bool> aiContextEnabled = ValueNotifier<bool>(true);
@@ -104,6 +105,7 @@ class AppState {
         (themeBox.get('defaultSpeakerOn') as bool?) ?? false;
     showOnlineStrip.value =
         (themeBox.get('showOnlineStrip') as bool?) ?? false;
+    showHomeNotes.value = (themeBox.get('showHomeNotes') as bool?) ?? false;
     smartBubbleGrouping.value =
         (themeBox.get('smartBubbleGrouping') as bool?) ?? false;
     ringTimeoutSeconds.value =
@@ -340,6 +342,11 @@ class AppState {
   void setShowOnlineStrip(bool value) {
     showOnlineStrip.value = value;
     Hive.box(AppConstants.hiveBoxTheme).put('showOnlineStrip', value);
+  }
+
+  void setShowHomeNotes(bool value) {
+    showHomeNotes.value = value;
+    Hive.box(AppConstants.hiveBoxTheme).put('showHomeNotes', value);
   }
 
   void setSmartBubbleGrouping(bool value) {

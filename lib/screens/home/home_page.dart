@@ -519,112 +519,6 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
     );
   }
 
-  Widget _buildOnlineNowStrip(
-    BuildContext context,
-    List<Map<String, dynamic>> onlineFriends, {
-    required bool isWideWeb,
-  }) {
-    final c = AppThemeColors.of(context);
-    return Container(
-      height: 82,
-      width: double.infinity,
-      padding: const EdgeInsets.only(top: 10, bottom: 4),
-      child: ListView.separated(
-        scrollDirection: Axis.horizontal,
-        physics: const BouncingScrollPhysics(),
-        padding: const EdgeInsets.symmetric(horizontal: 14),
-        itemCount: onlineFriends.length,
-        separatorBuilder: (_, _) => const SizedBox(width: 14),
-        itemBuilder: (_, idx) {
-          final friend = onlineFriends[idx];
-          final peerId =
-              (friend['id'] ?? friend['user_id'])?.toString() ?? '';
-          final fullName = friend['name']?.toString().trim() ?? peerId;
-          final firstName = fullName.split(RegExp(r'\s+')).first;
-          final pic = friend['profile_pic']?.toString() ?? '';
-
-          return GestureDetector(
-            onTap: () {
-              HapticFeedback.selectionClick();
-              if (peerId.isEmpty) return;
-              if (isWideWeb) {
-                setState(() {
-                  _selectedWebChatbot = false;
-                  _selectedWebContact = friend;
-                });
-                return;
-              }
-              Navigator.push(
-                context,
-                MaterialPageRoute(
-                  builder: (_) => ChatPage(contactId: peerId),
-                ),
-              );
-            },
-            child: SizedBox(
-              width: 54,
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Stack(
-                    clipBehavior: Clip.none,
-                    children: [
-                      Container(
-                        padding: const EdgeInsets.all(2),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(15),
-                          border: Border.all(
-                            color: const Color(0xFF4ADE80)
-                                .withValues(alpha: 0.72),
-                            width: 1.5,
-                          ),
-                        ),
-                        child: UserAvatar(
-                          imageUrl: pic,
-                          size: 42,
-                          borderRadius: 12,
-                        ),
-                      ),
-                      Positioned(
-                        right: -1,
-                        bottom: -1,
-                        child: Container(
-                          width: 11,
-                          height: 11,
-                          decoration: BoxDecoration(
-                            color: const Color(0xFF22C55E),
-                            shape: BoxShape.circle,
-                            border: Border.all(
-                              color: c.isDark
-                                  ? const Color(0xFF0B1324)
-                                  : Colors.white,
-                              width: 1.8,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ],
-                  ),
-                  const SizedBox(height: 5),
-                  Text(
-                    firstName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: GoogleFonts.spaceGrotesk(
-                      fontSize: 10.5,
-                      fontWeight: FontWeight.w500,
-                      color: Colors.white.withValues(alpha: 0.9),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-
   void _onSharedImages() {
     if (!mounted) return;
     final files = ShareIntentService.instance.consumeSharedImages();
@@ -1469,41 +1363,48 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                                 return aPinned ? -1 : 1;
                               });
 
-                              final onlineFriends = list
-                                  .whereType<Map>()
-                                  .map((e) => Map<String, dynamic>.from(e))
-                                  .where((ct) {
-                                if (ct['group'] == true) return false;
-                                final cid = (ct['id'] ?? ct['user_id'])
-                                        ?.toString() ??
-                                    '';
-                                return cid.isNotEmpty &&
-                                    onlineMap[cid] == true;
-                              }).toList();
-
                               return Column(
                                 children: [
-                                  ValueListenableBuilder<bool>(
-                                    valueListenable:
-                                        AppState.instance.showOnlineStrip,
-                                    builder: (_, showStrip, _) =>
-                                        (showStrip &&
-                                                !_showSearch &&
-                                                onlineFriends.isNotEmpty)
-                                            ? _buildOnlineNowStrip(
-                                                context,
-                                                onlineFriends,
-                                                isWideWeb: isWideWeb,
-                                              )
-                                            : const SizedBox.shrink(),
-                                  ),
                                   if (!_showSearch)
-                                    AeraNotesStrip(
-                                      contacts: list
-                                          .whereType<Map>()
-                                          .map((e) =>
-                                              Map<String, dynamic>.from(e))
-                                          .toList(),
+                                    ValueListenableBuilder<bool>(
+                                      valueListenable:
+                                          AppState.instance.showHomeNotes,
+                                      builder: (_, showNotes, _) => showNotes
+                                          ? AeraNotesStrip(
+                                              contacts: list
+                                                  .whereType<Map>()
+                                                  .map((e) =>
+                                                      Map<String, dynamic>.from(
+                                                        e,
+                                                      ))
+                                                  .toList(),
+                                              onlineUsers: onlineMap,
+                                              onOpenContact: (ct) {
+                                                if (isWideWeb) {
+                                                  setState(() {
+                                                    _selectedWebChatbot = false;
+                                                    _selectedWebContact = ct;
+                                                  });
+                                                } else {
+                                                  final cid = (ct['id'] ??
+                                                              ct['user_id'])
+                                                          ?.toString() ??
+                                                      '';
+                                                  if (cid.isNotEmpty) {
+                                                    Navigator.push(
+                                                      context,
+                                                      MaterialPageRoute(
+                                                        builder: (_) =>
+                                                            ChatPage(
+                                                          contactId: cid,
+                                                        ),
+                                                      ),
+                                                    );
+                                                  }
+                                                }
+                                              },
+                                            )
+                                          : const SizedBox.shrink(),
                                     ),
                                   AnimatedSize(
                                     duration: const Duration(milliseconds: 220),
@@ -1869,44 +1770,67 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
         border: Border(
           top: BorderSide(
             color: c.isDark
-                ? Colors.white.withValues(alpha: c.isAmoled ? 0.09 : 0.07)
-                : kLightBorder.withValues(alpha: 0.7),
-            width: 0.6,
+                ? Colors.white.withValues(alpha: c.isAmoled ? 0.08 : 0.06)
+                : kLightBorder.withValues(alpha: 0.65),
+            width: 0.5,
           ),
         ),
       ),
       child: SafeArea(
         top: false,
-        child: SizedBox(
-          height: 56,
-          child: Row(
-            children: [
-              _BottomNavItem(
-                label: 'Chats',
-                icon: CupertinoIcons.chat_bubble_2,
-                activeIcon: CupertinoIcons.chat_bubble_2_fill,
-                selected: _tabIndex == 0,
-                activeColor: activeColor,
-                inactiveColor: inactiveColor,
-                dotColor: dotColor,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  setState(() => _tabIndex = 0);
-                },
-              ),
-              ValueListenableBuilder<List<AeraSnap>>(
-                valueListenable: SnapsService.instance.snaps,
-                builder: (_, _, _) => ValueListenableBuilder<Set<String>>(
-                  valueListenable: SnapsService.instance.openedIds,
-                  builder: (_, _, _) {
-                    final unopened =
-                        SnapsService.instance.unopenedCountFor(myEmail);
-                    return _BottomNavItem(
-                      label: 'Wisp',
-                      icon: Icons.motion_photos_on_outlined,
-                      activeIcon: Icons.motion_photos_on_rounded,
-                      selected: _tabIndex == 1,
-                      badgeCount: unopened,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 14),
+          child: SizedBox(
+            height: 54,
+            child: Stack(
+              children: [
+                Row(
+                  children: [
+                    _BottomNavItem(
+                      label: 'Chats',
+                      icon: CupertinoIcons.paperplane,
+                      activeIcon: CupertinoIcons.paperplane_fill,
+                      selected: _tabIndex == 0,
+                      activeColor: activeColor,
+                      inactiveColor: inactiveColor,
+                      dotColor: dotColor,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _tabIndex = 0);
+                      },
+                    ),
+                    ValueListenableBuilder<List<AeraSnap>>(
+                      valueListenable: SnapsService.instance.snaps,
+                      builder: (_, _, _) => ValueListenableBuilder<Set<String>>(
+                        valueListenable: SnapsService.instance.openedIds,
+                        builder: (_, _, _) {
+                          final unopened =
+                              SnapsService.instance.unopenedCountFor(myEmail);
+                          return _BottomNavItem(
+                            label: 'Wisp',
+                            icon: Icons.motion_photos_on_outlined,
+                            activeIcon: Icons.motion_photos_on_rounded,
+                            selected: _tabIndex == 1,
+                            badgeCount: unopened,
+                            activeColor: activeColor,
+                            inactiveColor: inactiveColor,
+                            dotColor: dotColor,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(() {
+                                _showSearch = false;
+                                _tabIndex = 1;
+                              });
+                            },
+                          );
+                        },
+                      ),
+                    ),
+                    _BottomNavItem(
+                      label: 'Loom',
+                      icon: CupertinoIcons.rectangle_stack,
+                      activeIcon: CupertinoIcons.rectangle_stack_fill,
+                      selected: _tabIndex == 2,
                       activeColor: activeColor,
                       inactiveColor: inactiveColor,
                       dotColor: dotColor,
@@ -1914,30 +1838,46 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                         HapticFeedback.selectionClick();
                         setState(() {
                           _showSearch = false;
-                          _tabIndex = 1;
+                          _tabIndex = 2;
                         });
                       },
-                    );
-                  },
+                    ),
+                  ],
                 ),
-              ),
-              _BottomNavItem(
-                label: 'Loom',
-                icon: CupertinoIcons.rectangle_stack,
-                activeIcon: CupertinoIcons.rectangle_stack_fill,
-                selected: _tabIndex == 2,
-                activeColor: activeColor,
-                inactiveColor: inactiveColor,
-                dotColor: dotColor,
-                onTap: () {
-                  HapticFeedback.selectionClick();
-                  setState(() {
-                    _showSearch = false;
-                    _tabIndex = 2;
-                  });
-                },
-              ),
-            ],
+                // Gliding active indicator dot anchored under the active tab.
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 5,
+                  child: IgnorePointer(
+                    child: LayoutBuilder(
+                      builder: (_, constraints) {
+                        final segW = constraints.maxWidth / 3;
+                        final alignX = (_tabIndex - 1).toDouble();
+                        return AnimatedAlign(
+                          duration: const Duration(milliseconds: 240),
+                          curve: Curves.easeOutCubic,
+                          alignment: Alignment(alignX, 0),
+                          child: SizedBox(
+                            width: segW,
+                            child: Center(
+                              child: Container(
+                                width: 4,
+                                height: 4,
+                                decoration: BoxDecoration(
+                                  color: activeColor,
+                                  shape: BoxShape.circle,
+                                ),
+                              ),
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -2059,59 +1999,70 @@ class _BottomNavItem extends StatelessWidget {
       child: GestureDetector(
         behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        child: Column(
-          children: [
-            AnimatedContainer(
-              duration: const Duration(milliseconds: 200),
-              curve: Curves.easeOutCubic,
-              height: 2.5,
-              width: selected ? 22 : 0,
-              decoration: BoxDecoration(
-                color: activeColor,
-                borderRadius: BorderRadius.circular(2),
-              ),
-            ),
-            const Spacer(),
-            Stack(
-              clipBehavior: Clip.none,
-              children: [
-                AnimatedScale(
-                  scale: selected ? 1.06 : 1.0,
-                  duration: const Duration(milliseconds: 160),
-                  curve: Curves.easeOutCubic,
-                  child: Icon(
-                    selected ? activeIcon : icon,
-                    size: 21,
-                    color: fg,
-                  ),
-                ),
-                if (badgeCount > 0)
-                  Positioned(
-                    right: -4,
-                    top: -2,
-                    child: Container(
-                      width: 6.5,
-                      height: 6.5,
-                      decoration: BoxDecoration(
-                        color: dotColor,
-                        shape: BoxShape.circle,
+        child: Padding(
+          padding: const EdgeInsets.only(bottom: 7),
+          child: Column(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Stack(
+                clipBehavior: Clip.none,
+                children: [
+                  AnimatedSlide(
+                    offset: selected ? const Offset(0, -0.06) : Offset.zero,
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    child: AnimatedScale(
+                      scale: selected ? 1.1 : 1.0,
+                      duration: const Duration(milliseconds: 220),
+                      curve: Curves.easeOutBack,
+                      child: AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 150),
+                        transitionBuilder: (child, anim) => FadeTransition(
+                          opacity: anim,
+                          child: ScaleTransition(
+                            scale: Tween<double>(begin: 0.85, end: 1.0)
+                                .animate(anim),
+                            child: child,
+                          ),
+                        ),
+                        child: Icon(
+                          selected ? activeIcon : icon,
+                          key: ValueKey(selected),
+                          size: 21.5,
+                          color: fg,
+                        ),
                       ),
                     ),
                   ),
-              ],
-            ),
-            const SizedBox(height: 3.5),
-            Text(
-              label,
-              style: GoogleFonts.josefinSans(
-                fontSize: 11,
-                letterSpacing: selected ? 0.35 : 0.15,
-                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
-                color: fg,
+                  if (badgeCount > 0)
+                    Positioned(
+                      right: -4,
+                      top: -2,
+                      child: Container(
+                        width: 6,
+                        height: 6,
+                        decoration: BoxDecoration(
+                          color: dotColor,
+                          shape: BoxShape.circle,
+                        ),
+                      ),
+                    ),
+                ],
               ),
-            ),
-            const SizedBox(height: 6),
-          ],
+              const SizedBox(height: 3),
+              AnimatedDefaultTextStyle(
+                duration: const Duration(milliseconds: 180),
+                curve: Curves.easeOutCubic,
+                style: GoogleFonts.josefinSans(
+                  fontSize: 10.5,
+                  letterSpacing: selected ? 0.3 : 0.1,
+                  fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  color: fg,
+                ),
+                child: Text(label),
+              ),
+            ],
+          ),
         ),
       ),
     );

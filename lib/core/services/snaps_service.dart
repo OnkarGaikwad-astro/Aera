@@ -1,5 +1,6 @@
 import 'package:aera/core/constants/app_constants.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -81,7 +82,20 @@ class SnapsService {
 
   final ValueNotifier<List<AeraSnap>> snaps = ValueNotifier(const []);
   final ValueNotifier<Set<String>> openedIds = ValueNotifier(const {});
+  final Set<String> _prefetchedUrls = {};
   RealtimeChannel? _channel;
+
+  void _prefetch(String url) {
+    if (kIsWeb || url.isEmpty || !_prefetchedUrls.add(url)) return;
+    // Warm disk cache immediately so opening a Wisp is instant.
+    () async {
+      try {
+        await DefaultCacheManager().getSingleFile(url);
+      } catch (_) {
+        _prefetchedUrls.remove(url);
+      }
+    }();
+  }
 
   void loadFromCache() {
     if (!Hive.isBoxOpen(AppConstants.hiveBoxTheme)) return;
@@ -98,6 +112,9 @@ class SnapsService {
       }
       parsed.sort((a, b) => b.createdAtMs.compareTo(a.createdAtMs));
       snaps.value = parsed;
+      for (final s in parsed) {
+        _prefetch(s.imageUrl);
+      }
     }
 
     final rawOpened = box.get(_openedHiveKey);
@@ -174,6 +191,7 @@ class SnapsService {
               if (snap == null || snap.isExpired) continue;
               if (!byId.containsKey(snap.id)) {
                 byId[snap.id] = snap;
+                _prefetch(snap.imageUrl);
                 changed = true;
               }
             }
@@ -253,6 +271,7 @@ class SnapsService {
   }
 
   void _upsertSnap(AeraSnap snap) {
+    _prefetch(snap.imageUrl);
     final next = snaps.value
         .where((s) => !s.isExpired && s.id != snap.id)
         .toList()

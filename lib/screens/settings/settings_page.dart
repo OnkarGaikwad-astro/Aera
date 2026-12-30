@@ -945,13 +945,13 @@ class _SettingsPageState extends State<SettingsPage> {
               ),
               const _GroupDivider(),
               ValueListenableBuilder<bool>(
-                valueListenable: AppState.instance.showOnlineStrip,
-                builder: (_, showStrip, _) => _SwitchSettingTile(
-                  icon: Icons.people_outline_rounded,
-                  title: 'Online Now Strip',
-                  subtitle: 'Show active friends bar at top of Home',
-                  value: showStrip,
-                  onChanged: AppState.instance.setShowOnlineStrip,
+                valueListenable: AppState.instance.showHomeNotes,
+                builder: (_, showNotes, _) => _SwitchSettingTile(
+                  icon: Icons.sticky_note_2_outlined,
+                  title: 'Notes Strip on Home',
+                  subtitle: 'Show 24h notes & online dots above chats',
+                  value: showNotes,
+                  onChanged: AppState.instance.setShowHomeNotes,
                 ),
               ),
               const _GroupDivider(),

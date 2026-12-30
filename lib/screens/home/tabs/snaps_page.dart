@@ -1,7 +1,12 @@
 import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/snaps_service.dart';
+import 'package:aera/core/services/sound_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
+import 'package:aera/core/services/sync_queue_service.dart';
+import 'package:aera/core/utils/contextual_reply_helper.dart';
+import 'package:aera/core/utils/message_parser.dart';
+import 'package:aera/screens/home/tabs/wisp_camera_sheet.dart';
 import 'package:aera/widgets/cached_chat_image.dart';
 import 'package:aera/widgets/local_image_preview.dart';
 import 'package:aera/widgets/user_avatar.dart';
@@ -49,12 +54,19 @@ class _SnapsPageState extends State<SnapsPage> {
     }
 
     try {
-      final file = await _picker.pickImage(
-        source: source,
-        maxWidth: 1080,
-        maxHeight: 1920,
-        imageQuality: 62,
-      );
+      XFile? file;
+      if (source == ImageSource.camera) {
+        file = await Navigator.of(context).push<XFile>(
+          MaterialPageRoute(builder: (_) => const WispCameraPage()),
+        );
+      } else {
+        file = await _picker.pickImage(
+          source: source,
+          maxWidth: 1080,
+          maxHeight: 1920,
+          imageQuality: 62,
+        );
+      }
       if (file == null || !mounted) return;
       await _showSnapComposer(file, directContacts);
     } catch (_) {
@@ -75,7 +87,6 @@ class _SnapsPageState extends State<SnapsPage> {
     final c = AppThemeColors.of(context);
     final captionCtrl = TextEditingController();
     final selected = <String>{};
-    int durationSeconds = 7;
     bool sending = false;
 
     await showModalBottomSheet<void>(
@@ -149,44 +160,7 @@ class _SnapsPageState extends State<SnapsPage> {
                         ),
                       ),
                     ),
-                    const SizedBox(height: 4),
-                    Row(
-                      children: [
-                        Text(
-                          'Timer',
-                          style: GoogleFonts.josefinSans(
-                            fontSize: 13,
-                            color: c.textSecondary,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                        const Spacer(),
-                        for (final sec in const [5, 7, 10, 15])
-                          Padding(
-                            padding: const EdgeInsets.only(left: 6),
-                            child: ChoiceChip(
-                              visualDensity: VisualDensity.compact,
-                              label: Text(
-                                '${sec}s',
-                                style: GoogleFonts.exo2(
-                                  fontSize: 11.5,
-                                  color: durationSeconds == sec
-                                      ? c.buttonFg
-                                      : c.textSecondary,
-                                  fontWeight: FontWeight.w600,
-                                ),
-                              ),
-                              selected: durationSeconds == sec,
-                              selectedColor: c.buttonBg,
-                              backgroundColor: c.inputBg,
-                              side: BorderSide.none,
-                              onSelected: (_) =>
-                                  setSheetState(() => durationSeconds = sec),
-                            ),
-                          ),
-                      ],
-                    ),
-                    const SizedBox(height: 14),
+                    const SizedBox(height: 8),
                     Text(
                       'Send to',
                       style: GoogleFonts.josefinSans(
@@ -324,7 +298,6 @@ class _SnapsPageState extends State<SnapsPage> {
                                     recipientIds: selected.toList(),
                                     imageUrl: url,
                                     caption: captionCtrl.text,
-                                    durationSeconds: durationSeconds,
                                   );
                                   if (ctx.mounted) Navigator.pop(ctx);
                                   if (mounted) {
@@ -512,24 +485,41 @@ class _SnapsPageState extends State<SnapsPage> {
         ),
         const SizedBox(height: 12),
 
-        // Hairline list of wisps
+        // Hairline list of wisps (grouped into 1 thread per person)
         ValueListenableBuilder<List<AeraSnap>>(
           valueListenable: SnapsService.instance.snaps,
           builder: (_, allSnaps, _) {
             return ValueListenableBuilder<Set<String>>(
               valueListenable: SnapsService.instance.openedIds,
               builder: (_, opened, _) {
-                final filtered = allSnaps.where((s) {
-                  if (s.isExpired) return false;
+                final byPeer = <String, List<AeraSnap>>{};
+                for (final s in allSnaps) {
+                  if (s.isExpired) continue;
                   final isIn = s.recipientId == myEmail;
                   final isOut = s.senderId == myEmail;
-                  if (!isIn && !isOut) return false;
-                  if (_filter == 1) return isIn && !opened.contains(s.id);
-                  if (_filter == 2) return isOut;
-                  return true;
-                }).toList();
+                  if (!isIn && !isOut) continue;
+                  final peerId = isIn ? s.senderId : s.recipientId;
+                  byPeer.putIfAbsent(peerId, () => []).add(s);
+                }
 
-                if (filtered.isEmpty) {
+                final threads = byPeer.entries.where((entry) {
+                  if (_filter == 1) {
+                    return entry.value.any(
+                      (s) => s.recipientId == myEmail && !opened.contains(s.id),
+                    );
+                  }
+                  if (_filter == 2) {
+                    return entry.value.any((s) => s.senderId == myEmail);
+                  }
+                  return true;
+                }).toList()
+                  ..sort((a, b) {
+                    final aLatest = a.value.first.createdAtMs;
+                    final bLatest = b.value.first.createdAtMs;
+                    return bLatest.compareTo(aLatest);
+                  });
+
+                if (threads.isEmpty) {
                   return Padding(
                     padding: const EdgeInsets.symmetric(vertical: 48),
                     child: Column(
@@ -567,14 +557,15 @@ class _SnapsPageState extends State<SnapsPage> {
 
                 return Column(
                   children: [
-                    for (int i = 0; i < filtered.length; i++) ...[
-                      _buildWispRow(
+                    for (int i = 0; i < threads.length; i++) ...[
+                      _buildWispThreadRow(
                         context,
-                        filtered[i],
+                        peerId: threads[i].key,
+                        snaps: threads[i].value,
                         myEmail: myEmail,
                         opened: opened,
                       ),
-                      if (i < filtered.length - 1)
+                      if (i < threads.length - 1)
                         Divider(
                           height: 1,
                           indent: 62,
@@ -591,43 +582,63 @@ class _SnapsPageState extends State<SnapsPage> {
     );
   }
 
-  Widget _buildWispRow(
-    BuildContext context,
-    AeraSnap snap, {
+  Widget _buildWispThreadRow(
+    BuildContext context, {
+    required String peerId,
+    required List<AeraSnap> snaps,
     required String myEmail,
     required Set<String> opened,
   }) {
     final c = AppThemeColors.of(context);
-    final isIncoming = snap.recipientId == myEmail;
-    final isOpened = opened.contains(snap.id);
-    final canOpen = isIncoming ? !isOpened : true;
-    final peerName = isIncoming
-        ? snap.senderName
-        : _resolveContactName(snap.recipientId);
-    final peerAvatar = isIncoming
-        ? snap.senderAvatar
-        : _resolveContactAvatar(snap.recipientId);
+    final latest = snaps.first;
+    final unopenedIncoming = snaps
+        .where((s) => s.recipientId == myEmail && !opened.contains(s.id))
+        .toList();
+    final isFresh = unopenedIncoming.isNotEmpty;
+    final latestIsIncoming = latest.recipientId == myEmail;
+    final latestOpened = opened.contains(latest.id);
+    final canOpen = isFresh || !latestIsIncoming;
+
+    final peerName = latestIsIncoming
+        ? latest.senderName
+        : _resolveContactName(peerId);
+    final peerAvatar = latestIsIncoming
+        ? latest.senderAvatar
+        : _resolveContactAvatar(peerId);
 
     final highlightColor = c.isDark
         ? const Color(0xFFFB7185)
         : const Color(0xFFB5455E);
-    final isFresh = isIncoming && !isOpened;
     final statusColor = isFresh ? highlightColor : c.textSecondary;
 
-    final statusText = isIncoming
-        ? (isOpened
-            ? 'Opened · ${_timeAgo(snap.createdAtMs)}'
-            : 'Tap to view · ${snap.durationSeconds}s')
-        : (isOpened
-            ? 'Opened · ${_timeAgo(snap.createdAtMs)}'
-            : 'Sent · ${_timeAgo(snap.createdAtMs)}');
+    final String statusText;
+    if (isFresh) {
+      statusText = unopenedIncoming.length > 1
+          ? '${unopenedIncoming.length} new Wisps · ${_timeAgo(unopenedIncoming.first.createdAtMs)}'
+          : 'New Wisp · ${_timeAgo(unopenedIncoming.first.createdAtMs)}';
+    } else if (latestIsIncoming) {
+      statusText = 'Opened · ${_timeAgo(latest.createdAtMs)}';
+    } else {
+      statusText = latestOpened
+          ? 'Opened · ${_timeAgo(latest.createdAtMs)}'
+          : 'Sent · ${_timeAgo(latest.createdAtMs)}';
+    }
 
     return Material(
       color: Colors.transparent,
       child: InkWell(
         borderRadius: BorderRadius.circular(14),
         onTap: canOpen
-            ? () => _openSnapViewer(snap, isIncoming: isIncoming)
+            ? () {
+                if (isFresh) {
+                  _openSnapViewer(
+                    unopenedIncoming.first,
+                    isIncoming: true,
+                  );
+                } else {
+                  _openSnapViewer(latest, isIncoming: false);
+                }
+              }
             : null,
         child: Padding(
           padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 4),
@@ -797,37 +808,108 @@ class _SnapViewerPage extends StatefulWidget {
   State<_SnapViewerPage> createState() => _SnapViewerPageState();
 }
 
-class _SnapViewerPageState extends State<_SnapViewerPage>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
+class _SnapViewerPageState extends State<_SnapViewerPage> {
+  final TextEditingController _replyCtrl = TextEditingController();
+  final FocusNode _replyFocus = FocusNode();
+  bool _sendingReply = false;
+  bool _savingToChat = false;
+  bool _savedToChat = false;
 
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: Duration(seconds: widget.snap.durationSeconds),
-    )
-      ..addStatusListener((status) {
-        if (status == AnimationStatus.completed && mounted) {
-          Navigator.of(context).pop();
-        }
-      })
-      ..forward();
+  Future<void> _saveInChat() async {
+    if (_savingToChat || _savedToChat) return;
+    final myEmail = AuthService.instance.currentEmail ?? '';
+    final peerId = widget.snap.senderId == myEmail
+        ? widget.snap.recipientId
+        : widget.snap.senderId;
+    if (myEmail.isEmpty || peerId.isEmpty) return;
+
+    setState(() => _savingToChat = true);
+    try {
+      final chatId = MessageParser.buildChatId(myEmail, peerId);
+      final encoded = MessageParser.encodeImageMessage(
+        widget.snap.imageUrl,
+        widget.snap.caption.isNotEmpty ? widget.snap.caption : 'Saved Wisp',
+      );
+      HapticFeedback.lightImpact();
+      SoundService.instance.playSendPop();
+      await SyncQueueService.instance.enqueueDirectMessage(
+        chatId: chatId,
+        senderEmail: myEmail,
+        receiverId: peerId,
+        msg: encoded,
+        type: 'image',
+      );
+      if (!mounted) return;
+      setState(() {
+        _savingToChat = false;
+        _savedToChat = true;
+      });
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Saved in chat'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    } catch (_) {
+      if (!mounted) return;
+      setState(() => _savingToChat = false);
+      ScaffoldMessenger.of(context).showSnackBar(
+        const SnackBar(
+          content: Text('Could not save in chat'),
+          duration: Duration(seconds: 2),
+        ),
+      );
+    }
+  }
+
+  Future<void> _sendReply() async {
+    final text = _replyCtrl.text.trim();
+    if (text.isEmpty || _sendingReply) return;
+    setState(() => _sendingReply = true);
+    await sendContextualChatReply(
+      peerId: widget.snap.senderId,
+      peerName: widget.snap.senderName,
+      quotedLabel: widget.snap.caption.isNotEmpty
+          ? widget.snap.caption
+          : 'Wisp photo',
+      quotedImageUrl: widget.snap.imageUrl,
+      replyText: text,
+    );
+    if (!mounted) return;
+    _replyCtrl.clear();
+    _replyFocus.unfocus();
+    setState(() => _sendingReply = false);
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(
+        content: Text('Replied to ${widget.snap.senderName.split(' ').first}'),
+        duration: const Duration(seconds: 2),
+      ),
+    );
+    Navigator.of(context).pop();
   }
 
   @override
   void dispose() {
-    _controller.dispose();
+    _replyFocus.dispose();
+    _replyCtrl.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final myEmail = AuthService.instance.currentEmail ?? '';
+    final canReply = widget.snap.senderId != myEmail;
+
     return Scaffold(
       backgroundColor: Colors.black,
       body: GestureDetector(
-        onTap: () => Navigator.of(context).pop(),
+        onTap: () {
+          if (_replyFocus.hasFocus) {
+            _replyFocus.unfocus();
+          } else {
+            Navigator.of(context).pop();
+          }
+        },
         child: Stack(
           fit: StackFit.expand,
           children: [
@@ -835,26 +917,34 @@ class _SnapViewerPageState extends State<_SnapViewerPage>
               imageUrl: widget.snap.imageUrl,
               fit: BoxFit.contain,
             ),
+            // Subtle top & bottom scrims for crisp readability
+            IgnorePointer(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.black.withValues(alpha: 0.45),
+                      Colors.transparent,
+                      Colors.transparent,
+                      Colors.black.withValues(alpha: 0.55),
+                    ],
+                    stops: const [0.0, 0.2, 0.72, 1.0],
+                  ),
+                ),
+              ),
+            ),
             SafeArea(
               child: Padding(
-                padding: const EdgeInsets.fromLTRB(14, 10, 14, 16),
+                padding: EdgeInsets.fromLTRB(
+                  14,
+                  10,
+                  14,
+                  12 + MediaQuery.viewInsetsOf(context).bottom,
+                ),
                 child: Column(
                   children: [
-                    AnimatedBuilder(
-                      animation: _controller,
-                      builder: (_, _) => ClipRRect(
-                        borderRadius: BorderRadius.circular(4),
-                        child: LinearProgressIndicator(
-                          value: 1.0 - _controller.value,
-                          minHeight: 3,
-                          backgroundColor: Colors.white24,
-                          valueColor: const AlwaysStoppedAnimation<Color>(
-                            Colors.white,
-                          ),
-                        ),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
                     Row(
                       children: [
                         UserAvatar(
@@ -864,17 +954,48 @@ class _SnapViewerPageState extends State<_SnapViewerPage>
                         ),
                         const SizedBox(width: 10),
                         Expanded(
-                          child: Text(
-                            widget.snap.senderName,
-                            style: GoogleFonts.josefinSans(
-                              color: Colors.white,
-                              fontSize: 15.5,
-                              fontWeight: FontWeight.w700,
-                              shadows: const [
-                                Shadow(color: Colors.black54, blurRadius: 8),
-                              ],
-                            ),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                widget.snap.senderName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: GoogleFonts.josefinSans(
+                                  color: Colors.white,
+                                  fontSize: 15.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                'View once',
+                                style: GoogleFonts.exo2(
+                                  color: Colors.white70,
+                                  fontSize: 11,
+                                ),
+                              ),
+                            ],
                           ),
+                        ),
+                        IconButton(
+                          tooltip: _savedToChat ? 'Saved in chat' : 'Save in chat',
+                          icon: _savingToChat
+                              ? const SizedBox(
+                                  width: 18,
+                                  height: 18,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.white,
+                                  ),
+                                )
+                              : Icon(
+                                  _savedToChat
+                                      ? Icons.bookmark_rounded
+                                      : Icons.bookmark_border_rounded,
+                                  color: Colors.white,
+                                  size: 22,
+                                ),
+                          onPressed: _saveInChat,
                         ),
                         IconButton(
                           icon: const Icon(
@@ -886,7 +1007,7 @@ class _SnapViewerPageState extends State<_SnapViewerPage>
                       ],
                     ),
                     const Spacer(),
-                    if (widget.snap.caption.isNotEmpty)
+                    if (widget.snap.caption.isNotEmpty) ...[
                       Container(
                         width: double.infinity,
                         padding: const EdgeInsets.symmetric(
@@ -905,6 +1026,73 @@ class _SnapViewerPageState extends State<_SnapViewerPage>
                             fontSize: 15,
                             fontWeight: FontWeight.w500,
                           ),
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                    if (canReply)
+                      GestureDetector(
+                        onTap: () {},
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: Colors.black.withValues(alpha: 0.52),
+                                  borderRadius: BorderRadius.circular(24),
+                                  border: Border.all(color: Colors.white24),
+                                ),
+                                child: Row(
+                                  children: [
+                                    Expanded(
+                                      child: TextField(
+                                        controller: _replyCtrl,
+                                        focusNode: _replyFocus,
+                                        textInputAction: TextInputAction.send,
+                                        onSubmitted: (_) => _sendReply(),
+                                        style: GoogleFonts.josefinSans(
+                                          color: Colors.white,
+                                          fontSize: 14.5,
+                                        ),
+                                        cursorColor: Colors.white,
+                                        decoration: InputDecoration(
+                                          isDense: true,
+                                          border: InputBorder.none,
+                                          hintText: 'Reply to Wisp...',
+                                          hintStyle: GoogleFonts.josefinSans(
+                                            color: Colors.white60,
+                                            fontSize: 14,
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    IconButton(
+                                      icon: _sendingReply
+                                          ? const SizedBox(
+                                              width: 16,
+                                              height: 16,
+                                              child: CircularProgressIndicator(
+                                                strokeWidth: 2,
+                                                color: Colors.white,
+                                              ),
+                                            )
+                                          : const Icon(
+                                              Icons.send_rounded,
+                                              color: Colors.white,
+                                              size: 20,
+                                            ),
+                                      onPressed:
+                                          _sendingReply ? null : _sendReply,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                   ],

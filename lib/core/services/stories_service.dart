@@ -1,5 +1,6 @@
 import 'package:aera/core/constants/app_constants.dart';
 import 'package:flutter/foundation.dart';
+import 'package:flutter_cache_manager/flutter_cache_manager.dart';
 import 'package:hive_flutter/hive_flutter.dart';
 import 'package:supabase_flutter/supabase_flutter.dart';
 
@@ -75,7 +76,19 @@ class StoriesService {
 
   final ValueNotifier<List<AeraStory>> stories = ValueNotifier(const []);
   final ValueNotifier<Set<String>> viewedIds = ValueNotifier(const {});
+  final Set<String> _prefetchedUrls = {};
   RealtimeChannel? _channel;
+
+  void _prefetch(String url) {
+    if (kIsWeb || url.isEmpty || !_prefetchedUrls.add(url)) return;
+    () async {
+      try {
+        await DefaultCacheManager().getSingleFile(url);
+      } catch (_) {
+        _prefetchedUrls.remove(url);
+      }
+    }();
+  }
 
   void loadFromCache() {
     if (!Hive.isBoxOpen(AppConstants.hiveBoxTheme)) return;
@@ -92,6 +105,9 @@ class StoriesService {
       }
       parsed.sort((a, b) => b.createdAtMs.compareTo(a.createdAtMs));
       stories.value = parsed;
+      for (final s in parsed) {
+        if (s.isPhoto) _prefetch(s.imageUrl);
+      }
     }
 
     final rawViewed = box.get(_viewedHiveKey);
@@ -165,6 +181,7 @@ class StoriesService {
               if (st == null || st.isExpired) continue;
               if (!byId.containsKey(st.id)) {
                 byId[st.id] = st;
+                if (st.isPhoto) _prefetch(st.imageUrl);
                 changed = true;
               }
             }
@@ -236,6 +253,7 @@ class StoriesService {
   }
 
   void _upsert(AeraStory story) {
+    if (story.isPhoto) _prefetch(story.imageUrl);
     final next = stories.value
         .where((s) => !s.isExpired && s.id != story.id)
         .toList()

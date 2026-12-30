@@ -12,8 +12,15 @@ import 'package:google_fonts/google_fonts.dart';
 /// Zero media egress — text only.
 class AeraNotesStrip extends StatelessWidget {
   final List<Map<String, dynamic>> contacts;
+  final Map<String, bool> onlineUsers;
+  final void Function(Map<String, dynamic> contact)? onOpenContact;
 
-  const AeraNotesStrip({super.key, required this.contacts});
+  const AeraNotesStrip({
+    super.key,
+    required this.contacts,
+    this.onlineUsers = const {},
+    this.onOpenContact,
+  });
 
   @override
   Widget build(BuildContext context) {
@@ -28,18 +35,33 @@ class AeraNotesStrip extends StatelessWidget {
       valueListenable: NotesService.instance.notes,
       builder: (_, notesMap, _) {
         final myNote = notesMap[myEmail];
-        final contactIds = <String>{};
+        final contactById = <String, Map<String, dynamic>>{};
         for (final ct in contacts) {
           if (ct['group'] == true) continue;
           final cid = (ct['id'] ?? ct['user_id'])?.toString() ?? '';
-          if (cid.isNotEmpty) contactIds.add(cid);
+          if (cid.isNotEmpty) contactById[cid] = ct;
         }
 
         final friendNotes = notesMap.values
             .where((n) =>
                 n.userId != myEmail &&
                 !n.isExpired &&
-                contactIds.contains(n.userId))
+                contactById.containsKey(n.userId))
+            .toList()
+          ..sort((a, b) {
+            final aOn = onlineUsers[a.userId] == true;
+            final bOn = onlineUsers[b.userId] == true;
+            if (aOn == bOn) return 0;
+            return aOn ? -1 : 1;
+          });
+
+        final notedIds = friendNotes.map((n) => n.userId).toSet();
+        final onlineOnlyContacts = contactById.entries
+            .where((e) =>
+                e.key != myEmail &&
+                !notedIds.contains(e.key) &&
+                onlineUsers[e.key] == true)
+            .map((e) => e.value)
             .toList();
 
         return SizedBox(
@@ -48,7 +70,7 @@ class AeraNotesStrip extends StatelessWidget {
             scrollDirection: Axis.horizontal,
             physics: const BouncingScrollPhysics(),
             padding: const EdgeInsets.fromLTRB(12, 8, 12, 6),
-            itemCount: 1 + friendNotes.length,
+            itemCount: 1 + friendNotes.length + onlineOnlyContacts.length,
             separatorBuilder: (_, _) => const SizedBox(width: 12),
             itemBuilder: (_, idx) {
               if (idx == 0) {
@@ -60,6 +82,7 @@ class AeraNotesStrip extends StatelessWidget {
                       : 'Note…',
                   isPlaceholder: myNote == null || myNote.isExpired,
                   isMe: true,
+                  isOnline: false,
                   surfaceColor: c.surface,
                   borderColor: c.border,
                   textColor: c.textPrimary,
@@ -75,19 +98,58 @@ class AeraNotesStrip extends StatelessWidget {
                   ),
                 );
               }
-              final note = friendNotes[idx - 1];
-              final firstName = note.userName.trim().split(RegExp(r'\s+')).first;
+              if (idx <= friendNotes.length) {
+                final note = friendNotes[idx - 1];
+                final firstName =
+                    note.userName.trim().split(RegExp(r'\s+')).first;
+                return _NoteAvatarItem(
+                  avatarUrl: note.avatarUrl,
+                  name: firstName,
+                  bubbleText: note.text,
+                  isPlaceholder: false,
+                  isMe: false,
+                  isOnline: onlineUsers[note.userId] == true,
+                  surfaceColor: c.surface,
+                  borderColor: c.border,
+                  textColor: c.textPrimary,
+                  subColor: c.textSecondary,
+                  onTap: () => _openViewNoteSheet(context, note),
+                );
+              }
+
+              final ct = onlineOnlyContacts[idx - 1 - friendNotes.length];
+              final cid = (ct['id'] ?? ct['user_id'])?.toString() ?? '';
+              final fullName = (ct['name']?.toString() ?? cid).trim();
+              final firstName = fullName.split(RegExp(r'\s+')).first;
+              final avatar = ct['profile_pic']?.toString() ??
+                  ct['image']?.toString() ??
+                  ct['avatar']?.toString() ??
+                  AppConstants.defaultAvatarUrl;
               return _NoteAvatarItem(
-                avatarUrl: note.avatarUrl,
+                avatarUrl: avatar,
                 name: firstName,
-                bubbleText: note.text,
-                isPlaceholder: false,
+                bubbleText: '',
+                isPlaceholder: true,
                 isMe: false,
+                isOnline: true,
+                showBubble: false,
                 surfaceColor: c.surface,
                 borderColor: c.border,
                 textColor: c.textPrimary,
                 subColor: c.textSecondary,
-                onTap: () => _openViewNoteSheet(context, note),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  if (onOpenContact != null) {
+                    onOpenContact!(ct);
+                  } else if (cid.isNotEmpty) {
+                    Navigator.push(
+                      context,
+                      MaterialPageRoute(
+                        builder: (_) => ChatPage(contactId: cid),
+                      ),
+                    );
+                  }
+                },
               );
             },
           ),
@@ -348,6 +410,8 @@ class _NoteAvatarItem extends StatelessWidget {
   final String bubbleText;
   final bool isPlaceholder;
   final bool isMe;
+  final bool isOnline;
+  final bool showBubble;
   final Color surfaceColor;
   final Color borderColor;
   final Color textColor;
@@ -365,6 +429,8 @@ class _NoteAvatarItem extends StatelessWidget {
     required this.textColor,
     required this.subColor,
     required this.onTap,
+    this.isOnline = false,
+    this.showBubble = true,
   });
 
   @override
@@ -413,6 +479,23 @@ class _NoteAvatarItem extends StatelessWidget {
                               color: AppThemeColors.of(context).buttonFg,
                             ),
                           ),
+                        )
+                      else if (isOnline)
+                        Positioned(
+                          right: -2,
+                          bottom: -2,
+                          child: Container(
+                            width: 13.5,
+                            height: 13.5,
+                            decoration: BoxDecoration(
+                              color: const Color(0xFF22C55E),
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: AppThemeColors.of(context).background,
+                                width: 2,
+                              ),
+                            ),
+                          ),
                         ),
                     ],
                   ),
@@ -430,38 +513,42 @@ class _NoteAvatarItem extends StatelessWidget {
                 ],
               ),
             ),
-            Positioned(
-              top: 0,
-              child: Container(
-                constraints: const BoxConstraints(maxWidth: 72),
-                padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 4),
-                decoration: BoxDecoration(
-                  color: surfaceColor,
-                  borderRadius: BorderRadius.circular(11),
-                  border: Border.all(color: borderColor, width: 0.9),
-                  boxShadow: [
-                    BoxShadow(
-                      color: Colors.black.withValues(alpha: 0.08),
-                      blurRadius: 6,
-                      offset: const Offset(0, 2),
+            if (showBubble && bubbleText.isNotEmpty)
+              Positioned(
+                top: 0,
+                child: Container(
+                  constraints: const BoxConstraints(maxWidth: 72),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 7,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: surfaceColor,
+                    borderRadius: BorderRadius.circular(11),
+                    border: Border.all(color: borderColor, width: 0.9),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.08),
+                        blurRadius: 6,
+                        offset: const Offset(0, 2),
+                      ),
+                    ],
+                  ),
+                  child: Text(
+                    bubbleText,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: GoogleFonts.josefinSans(
+                      fontSize: 9.5,
+                      height: 1.15,
+                      fontWeight:
+                          isPlaceholder ? FontWeight.w400 : FontWeight.w600,
+                      color: isPlaceholder ? subColor : textColor,
                     ),
-                  ],
-                ),
-                child: Text(
-                  bubbleText,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: GoogleFonts.josefinSans(
-                    fontSize: 9.5,
-                    height: 1.15,
-                    fontWeight:
-                        isPlaceholder ? FontWeight.w400 : FontWeight.w600,
-                    color: isPlaceholder ? subColor : textColor,
                   ),
                 ),
               ),
-            ),
           ],
         ),
       ),
