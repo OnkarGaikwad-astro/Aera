@@ -597,6 +597,17 @@ class _SnapsPageState extends State<SnapsPage> {
     final isFresh = unopenedIncoming.isNotEmpty;
     final latestIsIncoming = latest.recipientId == myEmail;
     final latestOpened = opened.contains(latest.id);
+
+    AeraSnap? replayableSnap;
+    if (!isFresh) {
+      for (final s in snaps) {
+        if (s.recipientId == myEmail && SnapsService.instance.canReplay(s)) {
+          replayableSnap = s;
+          break;
+        }
+      }
+    }
+
     final canOpen = isFresh || !latestIsIncoming;
 
     final peerName = latestIsIncoming
@@ -616,6 +627,8 @@ class _SnapsPageState extends State<SnapsPage> {
       statusText = unopenedIncoming.length > 1
           ? '${unopenedIncoming.length} new Wisps · ${_timeAgo(unopenedIncoming.first.createdAtMs)}'
           : 'New Wisp · ${_timeAgo(unopenedIncoming.first.createdAtMs)}';
+    } else if (replayableSnap != null) {
+      statusText = 'Opened · ${_timeAgo(latest.createdAtMs)} · Hold to replay';
     } else if (latestIsIncoming) {
       statusText = 'Opened · ${_timeAgo(latest.createdAtMs)}';
     } else {
@@ -637,6 +650,17 @@ class _SnapsPageState extends State<SnapsPage> {
                   );
                 } else {
                   _openSnapViewer(latest, isIncoming: false);
+                }
+              }
+            : null,
+        onLongPress: replayableSnap != null
+            ? () {
+                final target = replayableSnap!;
+                HapticFeedback.mediumImpact();
+                SnapsService.instance.markReplayed(target.id);
+                _openSnapViewer(target, isIncoming: false);
+                if (mounted) {
+                  setState(() {});
                 }
               }
             : null,
@@ -828,7 +852,8 @@ class _SnapViewerPageState extends State<_SnapViewerPage> {
       final chatId = MessageParser.buildChatId(myEmail, peerId);
       final encoded = MessageParser.encodeImageMessage(
         widget.snap.imageUrl,
-        widget.snap.caption.isNotEmpty ? widget.snap.caption : 'Saved Wisp',
+        widget.snap.caption,
+        savedWisp: true,
       );
       HapticFeedback.lightImpact();
       SoundService.instance.playSendPop();
@@ -869,11 +894,10 @@ class _SnapViewerPageState extends State<_SnapViewerPage> {
     await sendContextualChatReply(
       peerId: widget.snap.senderId,
       peerName: widget.snap.senderName,
-      quotedLabel: widget.snap.caption.isNotEmpty
-          ? widget.snap.caption
-          : 'Wisp photo',
+      quotedLabel: widget.snap.caption,
       quotedImageUrl: widget.snap.imageUrl,
       replyText: text,
+      kind: 'wisp',
     );
     if (!mounted) return;
     _replyCtrl.clear();

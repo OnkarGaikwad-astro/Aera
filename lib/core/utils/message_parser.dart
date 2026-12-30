@@ -5,8 +5,13 @@ import 'package:aera/core/constants/app_constants.dart';
 class ParsedImageMessage {
   final String imageUrl;
   final String caption;
+  final bool isSavedWisp;
 
-  const ParsedImageMessage({required this.imageUrl, required this.caption});
+  const ParsedImageMessage({
+    required this.imageUrl,
+    required this.caption,
+    this.isSavedWisp = false,
+  });
 }
 
 class ParsedVoiceMessage {
@@ -26,12 +31,14 @@ class ParsedReplyMessage {
   final String quotedBody;
   final String replyBody;
   final String? replyToId;
+  final String? kind; // 'note' | 'story' | 'wisp' | null
 
   const ParsedReplyMessage({
     required this.senderName,
     required this.quotedBody,
     required this.replyBody,
     this.replyToId,
+    this.kind,
   });
 }
 
@@ -131,6 +138,7 @@ class MessageParser {
         return ParsedImageMessage(
           imageUrl: url,
           caption: json['caption']?.toString().trim() ?? '',
+          isSavedWisp: json['saved_wisp'] == true,
         );
       }
     }
@@ -155,11 +163,16 @@ class MessageParser {
     return ParsedImageMessage(imageUrl: url, caption: caption);
   }
 
-  static String encodeImageMessage(String url, String caption) {
+  static String encodeImageMessage(
+    String url,
+    String caption, {
+    bool savedWisp = false,
+  }) {
     final trimmedCaption = caption.trim();
     return jsonEncode({
       'url': url,
       if (trimmedCaption.isNotEmpty) 'caption': trimmedCaption,
+      if (savedWisp) 'saved_wisp': true,
     });
   }
 
@@ -173,6 +186,7 @@ class MessageParser {
         quotedBody: json['quoted']?.toString().trim() ?? '',
         replyBody: json['body']?.toString().trim() ?? '',
         replyToId: json['reply_to_id']?.toString(),
+        kind: json['kind']?.toString().trim(),
       );
     }
 
@@ -199,6 +213,7 @@ class MessageParser {
     required String originalMsg,
     required String replyText,
     String? replyToId,
+    String? kind,
   }) {
     final img = parseImageMessage(originalMsg);
     final quotedPayload = img != null
@@ -209,6 +224,7 @@ class MessageParser {
       'quoted': quotedPayload,
       'body': replyText,
       if (replyToId != null && replyToId.isNotEmpty) 'reply_to_id': replyToId,
+      if (kind != null && kind.isNotEmpty) 'kind': kind,
     });
   }
 

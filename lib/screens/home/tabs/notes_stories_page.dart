@@ -641,8 +641,9 @@ class _NotesStoriesPageState extends State<NotesStoriesPage> {
                                 await sendContextualChatReply(
                                   peerId: note.userId,
                                   peerName: note.userName,
-                                  quotedLabel: 'Note: ${note.text}',
+                                  quotedLabel: note.text,
                                   replyText: txt,
+                                  kind: 'note',
                                 );
                                 if (ctx.mounted) Navigator.pop(ctx);
                                 if (mounted) {
@@ -1223,11 +1224,10 @@ class _StoryViewerPageState extends State<_StoryViewerPage>
     await sendContextualChatReply(
       peerId: story.userId,
       peerName: story.userName,
-      quotedLabel: story.text.isNotEmpty
-          ? 'Story: ${story.text}'
-          : 'Story photo',
+      quotedLabel: story.text,
       quotedImageUrl: story.isPhoto ? story.imageUrl : null,
       replyText: text,
+      kind: 'story',
     );
     if (!mounted) return;
     _replyCtrl.clear();

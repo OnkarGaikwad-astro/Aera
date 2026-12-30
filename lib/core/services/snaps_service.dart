@@ -78,10 +78,15 @@ class SnapsService {
 
   static const _snapsHiveKey = 'aeraSnaps';
   static const _openedHiveKey = 'aeraOpenedSnapIds';
+  static const _openedTimesHiveKey = 'aeraOpenedSnapTimes';
+  static const _replayedHiveKey = 'aeraReplayedSnapIds';
   static const int ttlMs = 24 * 60 * 60 * 1000;
+  static const int replayWindowMs = 60 * 60 * 1000; // 1 hour
 
   final ValueNotifier<List<AeraSnap>> snaps = ValueNotifier(const []);
   final ValueNotifier<Set<String>> openedIds = ValueNotifier(const {});
+  final ValueNotifier<Map<String, int>> openedAtMs = ValueNotifier(const {});
+  final ValueNotifier<Set<String>> replayedIds = ValueNotifier(const {});
   final Set<String> _prefetchedUrls = {};
   RealtimeChannel? _channel;
 
@@ -121,6 +126,21 @@ class SnapsService {
     if (rawOpened is List) {
       openedIds.value = rawOpened.map((e) => e.toString()).toSet();
     }
+
+    final rawTimes = box.get(_openedTimesHiveKey);
+    if (rawTimes is Map) {
+      final parsedTimes = <String, int>{};
+      rawTimes.forEach((k, v) {
+        final ms = (v as num?)?.toInt();
+        if (ms != null) parsedTimes[k.toString()] = ms;
+      });
+      openedAtMs.value = parsedTimes;
+    }
+
+    final rawReplayed = box.get(_replayedHiveKey);
+    if (rawReplayed is List) {
+      replayedIds.value = rawReplayed.map((e) => e.toString()).toSet();
+    }
   }
 
   void _save() {
@@ -133,6 +153,12 @@ class SnapsService {
     box.put(
       _openedHiveKey,
       ids.length > 200 ? ids.sublist(ids.length - 200) : ids,
+    );
+    box.put(_openedTimesHiveKey, openedAtMs.value);
+    final rIds = replayedIds.value.toList();
+    box.put(
+      _replayedHiveKey,
+      rIds.length > 200 ? rIds.sublist(rIds.length - 200) : rIds,
     );
   }
 
@@ -281,10 +307,28 @@ class SnapsService {
     _save();
   }
 
+  bool canReplay(AeraSnap snap) {
+    if (!openedIds.value.contains(snap.id)) return false;
+    if (replayedIds.value.contains(snap.id)) return false;
+    final openedTime = openedAtMs.value[snap.id];
+    if (openedTime == null) return false;
+    return DateTime.now().millisecondsSinceEpoch - openedTime <= replayWindowMs;
+  }
+
+  void markReplayed(String snapId) {
+    if (snapId.isEmpty || replayedIds.value.contains(snapId)) return;
+    final next = Set<String>.from(replayedIds.value)..add(snapId);
+    replayedIds.value = next;
+    _save();
+  }
+
   void _markOpenedLocal(String snapId) {
     if (openedIds.value.contains(snapId)) return;
     final next = Set<String>.from(openedIds.value)..add(snapId);
     openedIds.value = next;
+    final nextTimes = Map<String, int>.from(openedAtMs.value)
+      ..putIfAbsent(snapId, () => DateTime.now().millisecondsSinceEpoch);
+    openedAtMs.value = nextTimes;
     _save();
   }
 }

@@ -12,6 +12,7 @@ Future<void> sendContextualChatReply({
   required String quotedLabel,
   required String replyText,
   String? quotedImageUrl,
+  String? kind,
 }) async {
   final myEmail = AuthService.instance.currentEmail ?? '';
   final cleanReply = replyText.trim();
@@ -28,6 +29,7 @@ Future<void> sendContextualChatReply({
     senderName: peerName.isNotEmpty ? peerName : peerId.split('@').first,
     originalMsg: originalMsg,
     replyText: cleanReply,
+    kind: kind,
   );
 
   HapticFeedback.lightImpact();

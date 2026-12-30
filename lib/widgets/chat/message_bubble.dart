@@ -428,6 +428,209 @@ class MessageBubble extends StatelessWidget {
     );
   }
 
+  Widget _buildContextualReplyBubble(
+    BuildContext context, {
+    required bool isSentByMe,
+    required ParsedReplyMessage parsedReply,
+    required Color bubbleColor,
+    required String seenDot,
+  }) {
+    final c = AppThemeColors.of(context);
+    final kind = parsedReply.kind ?? '';
+    final quotedImg = MessageParser.parseImageMessage(parsedReply.quotedBody);
+
+    final IconData eyebrowIcon;
+    final String eyebrowText;
+    if (kind == 'note') {
+      eyebrowIcon = Icons.sticky_note_2_outlined;
+      eyebrowText = isSentByMe ? 'Replied to note' : '${parsedReply.senderName} · note';
+    } else if (kind == 'story') {
+      eyebrowIcon = Icons.amp_stories_outlined;
+      eyebrowText = isSentByMe ? 'Replied to story' : '${parsedReply.senderName} · story';
+    } else {
+      eyebrowIcon = Icons.motion_photos_on_rounded;
+      eyebrowText = isSentByMe ? 'Replied to Wisp' : '${parsedReply.senderName} · Wisp';
+    }
+
+    final align = isSentByMe ? CrossAxisAlignment.end : CrossAxisAlignment.start;
+    final bodyTextColor = c.isAmoled ? kAmoledTextPrimary : Colors.black;
+    final eyebrowColor = c.textSecondary.withValues(alpha: 0.85);
+
+    Widget previewCard;
+    if (kind == 'note') {
+      previewCard = Container(
+        constraints: const BoxConstraints(maxWidth: 220),
+        padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+        decoration: BoxDecoration(
+          color: c.isDark
+              ? Colors.white.withValues(alpha: c.isAmoled ? 0.08 : 0.1)
+              : const Color(0xFFFAF6F0),
+          borderRadius: BorderRadius.circular(14),
+          border: Border.all(
+            color: c.isDark
+                ? Colors.white.withValues(alpha: 0.12)
+                : kLightBorder.withValues(alpha: 0.85),
+            width: 0.8,
+          ),
+        ),
+        child: Text(
+          parsedReply.quotedBody,
+          maxLines: 3,
+          overflow: TextOverflow.ellipsis,
+          style: GoogleFonts.josefinSans(
+            fontSize: 13,
+            fontStyle: FontStyle.italic,
+            color: c.isDark ? Colors.white70 : const Color(0xFF4F3E31),
+          ),
+        ),
+      );
+    } else if (quotedImg != null) {
+      // Portrait Story or Wisp thumbnail card
+      previewCard = GestureDetector(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          showFullScreenImageDialog(context, quotedImg.imageUrl);
+        },
+        child: Stack(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(14),
+              child: SizedBox(
+                width: kind == 'story' ? 82 : 96,
+                height: kind == 'story' ? 118 : 108,
+                child: CachedChatImage(
+                  imageUrl: quotedImg.imageUrl,
+                  fit: BoxFit.cover,
+                  memCacheWidth: 240,
+                ),
+              ),
+            ),
+            if (kind == 'wisp')
+              Positioned(
+                top: 6,
+                left: 6,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 6,
+                    vertical: 2,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.56),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  child: Text(
+                    'Wisp',
+                    style: GoogleFonts.exo2(
+                      color: Colors.white,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      );
+    } else {
+      // Text story mini gradient card
+      previewCard = Container(
+        width: 96,
+        height: 118,
+        padding: const EdgeInsets.all(10),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          gradient: LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: c.isDark
+                ? const [Color(0xFF1A3263), Color(0xFF0A0D1A)]
+                : const [Color(0xFF8B725E), Color(0xFF4F3E31)],
+          ),
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          parsedReply.quotedBody,
+          maxLines: 4,
+          overflow: TextOverflow.ellipsis,
+          textAlign: TextAlign.center,
+          style: GoogleFonts.josefinSans(
+            color: Colors.white,
+            fontSize: 11.5,
+            fontWeight: FontWeight.w600,
+            height: 1.2,
+          ),
+        ),
+      );
+    }
+
+    return Align(
+      alignment: isSentByMe ? Alignment.centerRight : Alignment.centerLeft,
+      child: Padding(
+        padding: EdgeInsets.only(
+          bottom: 10,
+          right: isSentByMe ? 12 : 48,
+          left: isSentByMe ? 48 : 12,
+        ),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: align,
+          children: [
+            Padding(
+              padding: const EdgeInsets.only(bottom: 5, left: 4, right: 4),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(eyebrowIcon, size: 12, color: eyebrowColor),
+                  const SizedBox(width: 4),
+                  Text(
+                    eyebrowText,
+                    style: GoogleFonts.exo2(
+                      fontSize: 11,
+                      fontWeight: FontWeight.w500,
+                      color: eyebrowColor,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            previewCard,
+            const SizedBox(height: 5),
+            Container(
+              constraints: const BoxConstraints(maxWidth: 260),
+              padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+              decoration: BoxDecoration(
+                color: bubbleColor,
+                borderRadius: BorderRadius.only(
+                  topLeft: const Radius.circular(16),
+                  topRight: const Radius.circular(16),
+                  bottomLeft: Radius.circular(isSentByMe ? 16 : 5),
+                  bottomRight: Radius.circular(isSentByMe ? 5 : 16),
+                ),
+              ),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.end,
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  _buildHighlightedText(
+                    parsedReply.replyBody,
+                    style: GoogleFonts.josefinSans(
+                      color: bodyTextColor,
+                      fontSize: 14,
+                    ),
+                  ),
+                  if (seenDot.isNotEmpty) ...[
+                    const SizedBox(height: 1),
+                    _buildTimestampText(seenDot),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+
   Widget _buildOptimisticBubble(BuildContext context, String rawMsg) {
     final c = AppThemeColors.of(context);
     final localImagePath = message['local_image_path']?.toString();
@@ -714,6 +917,18 @@ class MessageBubble extends StatelessWidget {
     }
 
     if (parsedReply != null) {
+      if (parsedReply.kind == 'note' ||
+          parsedReply.kind == 'story' ||
+          parsedReply.kind == 'wisp') {
+        return _buildContextualReplyBubble(
+          context,
+          isSentByMe: isSentByMe,
+          parsedReply: parsedReply,
+          bubbleColor: bubbleColor,
+          seenDot: seenDot,
+        );
+      }
+
       final quotedSender =
           parsedReply.senderName == currentUserName.trim()
               ? 'You'
@@ -860,30 +1075,73 @@ class MessageBubble extends StatelessWidget {
                     HapticFeedback.selectionClick();
                     showFullScreenImageDialog(context, parsedImage.imageUrl);
                   },
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(12),
-                    child: RepaintBoundary(
-                      child: CachedChatImage(
-                        filterQuality: FilterQuality.high,
-                        imageUrl: parsedImage.imageUrl,
-                        fit: BoxFit.cover,
-                        memCacheWidth: 400,
-                        placeholder: (_, _) => const SizedBox(
-                          height: 120,
-                          child: Center(
-                            child: SizedBox(
-                              height: 20,
-                              width: 20,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: Colors.black,
+                  child: Stack(
+                    children: [
+                      ClipRRect(
+                        borderRadius: BorderRadius.circular(12),
+                        child: RepaintBoundary(
+                          child: CachedChatImage(
+                            filterQuality: FilterQuality.high,
+                            imageUrl: parsedImage.imageUrl,
+                            fit: BoxFit.cover,
+                            memCacheWidth: 400,
+                            placeholder: (_, _) => const SizedBox(
+                              height: 120,
+                              child: Center(
+                                child: SizedBox(
+                                  height: 20,
+                                  width: 20,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2,
+                                    color: Colors.black,
+                                  ),
+                                ),
                               ),
+                            ),
+                            errorWidget: (_, _, _) =>
+                                const Icon(Icons.broken_image),
+                          ),
+                        ),
+                      ),
+                      if (parsedImage.isSavedWisp)
+                        Positioned(
+                          top: 8,
+                          left: 8,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 4,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.56),
+                              borderRadius: BorderRadius.circular(14),
+                              border: Border.all(
+                                color: Colors.white.withValues(alpha: 0.16),
+                                width: 0.7,
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                const Icon(
+                                  Icons.bookmark_rounded,
+                                  size: 12,
+                                  color: Colors.white,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  'Saved Wisp',
+                                  style: GoogleFonts.exo2(
+                                    color: Colors.white,
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
                         ),
-                        errorWidget: (_, _, _) => const Icon(Icons.broken_image),
-                      ),
-                    ),
+                    ],
                   ),
                 ),
               ),
