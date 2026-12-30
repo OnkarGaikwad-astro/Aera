@@ -608,7 +608,7 @@ class _SnapsPageState extends State<SnapsPage> {
       }
     }
 
-    final canOpen = isFresh || !latestIsIncoming;
+    final canOpen = isFresh;
 
     final peerName = latestIsIncoming
         ? latest.senderName
