@@ -1,5 +1,3 @@
-import 'dart:async';
-
 import 'package:aera/core/constants/app_colors.dart';
 import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/snaps_service.dart';
@@ -23,19 +21,22 @@ class SnapsPage extends StatefulWidget {
 
 class _SnapsPageState extends State<SnapsPage> {
   final ImagePicker _picker = ImagePicker();
+  int _filter = 0; // 0: All, 1: New, 2: Sent
 
   String _timeAgo(int ms) {
     final diff = DateTime.now().millisecondsSinceEpoch - ms;
     final mins = (diff / 60000).floor();
     if (mins < 1) return 'Just now';
-    if (mins < 60) return '${mins}m ago';
+    if (mins < 60) return '${mins}m';
     final hrs = mins ~/ 60;
-    return '${hrs}h ago';
+    return '${hrs}h';
   }
 
   Future<void> _pickAndCompose(ImageSource source) async {
     final directContacts = widget.contacts
-        .where((c) => c['group'] != true && (c['id']?.toString() ?? '').isNotEmpty)
+        .where(
+          (c) => c['group'] != true && (c['id']?.toString() ?? '').isNotEmpty,
+        )
         .toList();
     if (directContacts.isEmpty) {
       ScaffoldMessenger.of(context).showSnackBar(
@@ -89,7 +90,7 @@ class _SnapsPageState extends State<SnapsPage> {
           final bottomInset = MediaQuery.viewInsetsOf(ctx).bottom;
           return SafeArea(
             child: Padding(
-              padding: EdgeInsets.fromLTRB(16, 12, 16, 16 + bottomInset),
+              padding: EdgeInsets.fromLTRB(18, 12, 18, 18 + bottomInset),
               child: SingleChildScrollView(
                 child: Column(
                   mainAxisSize: MainAxisSize.min,
@@ -97,19 +98,19 @@ class _SnapsPageState extends State<SnapsPage> {
                   children: [
                     Center(
                       child: Container(
-                        width: 38,
-                        height: 4,
+                        width: 34,
+                        height: 3.5,
                         decoration: BoxDecoration(
                           color: c.border,
                           borderRadius: BorderRadius.circular(2),
                         ),
                       ),
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
                     Text(
                       'New Wisp',
                       style: GoogleFonts.josefinSans(
-                        fontSize: 18,
+                        fontSize: 20,
                         fontWeight: FontWeight.w700,
                         color: c.textPrimary,
                       ),
@@ -118,7 +119,7 @@ class _SnapsPageState extends State<SnapsPage> {
                     ClipRRect(
                       borderRadius: BorderRadius.circular(18),
                       child: SizedBox(
-                        height: 220,
+                        height: 230,
                         width: double.infinity,
                         child: LocalImagePreview(
                           path: file.path,
@@ -132,33 +133,27 @@ class _SnapsPageState extends State<SnapsPage> {
                       maxLength: 80,
                       style: GoogleFonts.josefinSans(color: c.textPrimary),
                       decoration: InputDecoration(
-                        counterStyle: TextStyle(color: c.textSecondary),
-                        hintText: 'Add a quick caption...',
-                        hintStyle:
-                            GoogleFonts.josefinSans(color: c.textSecondary),
+                        counterStyle: TextStyle(
+                          color: c.textSecondary,
+                          fontSize: 11,
+                        ),
+                        hintText: 'Add a caption...',
+                        hintStyle: GoogleFonts.josefinSans(
+                          color: c.textSecondary,
+                        ),
                         filled: true,
                         fillColor: c.inputBg,
                         border: OutlineInputBorder(
                           borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide(color: c.border),
-                        ),
-                        enabledBorder: OutlineInputBorder(
-                          borderRadius: BorderRadius.circular(14),
-                          borderSide: BorderSide(color: c.border),
+                          borderSide: BorderSide.none,
                         ),
                       ),
                     ),
-                    const SizedBox(height: 6),
+                    const SizedBox(height: 4),
                     Row(
                       children: [
-                        Icon(
-                          Icons.timer_outlined,
-                          size: 16,
-                          color: c.textSecondary,
-                        ),
-                        const SizedBox(width: 6),
                         Text(
-                          'View timer',
+                          'Timer',
                           style: GoogleFonts.josefinSans(
                             fontSize: 13,
                             color: c.textSecondary,
@@ -174,7 +169,7 @@ class _SnapsPageState extends State<SnapsPage> {
                               label: Text(
                                 '${sec}s',
                                 style: GoogleFonts.exo2(
-                                  fontSize: 12,
+                                  fontSize: 11.5,
                                   color: durationSeconds == sec
                                       ? c.buttonFg
                                       : c.textSecondary,
@@ -184,14 +179,14 @@ class _SnapsPageState extends State<SnapsPage> {
                               selected: durationSeconds == sec,
                               selectedColor: c.buttonBg,
                               backgroundColor: c.inputBg,
-                              side: BorderSide(color: c.border),
+                              side: BorderSide.none,
                               onSelected: (_) =>
                                   setSheetState(() => durationSeconds = sec),
                             ),
                           ),
                       ],
                     ),
-                    const SizedBox(height: 12),
+                    const SizedBox(height: 14),
                     Text(
                       'Send to',
                       style: GoogleFonts.josefinSans(
@@ -228,25 +223,26 @@ class _SnapsPageState extends State<SnapsPage> {
                               });
                             },
                             child: SizedBox(
-                              width: 60,
+                              width: 58,
                               child: Column(
                                 children: [
-                                  Container(
-                                    padding: const EdgeInsets.all(2.5),
+                                  AnimatedContainer(
+                                    duration: const Duration(milliseconds: 140),
+                                    padding: const EdgeInsets.all(2.2),
                                     decoration: BoxDecoration(
                                       borderRadius: BorderRadius.circular(16),
                                       border: Border.all(
                                         color: isPicked
                                             ? c.buttonBg
                                             : Colors.transparent,
-                                        width: 2.2,
+                                        width: 2,
                                       ),
                                     ),
                                     child: Stack(
                                       children: [
                                         UserAvatar(
                                           imageUrl: avatar,
-                                          size: 48,
+                                          size: 46,
                                           borderRadius: 13,
                                         ),
                                         if (isPicked)
@@ -261,7 +257,7 @@ class _SnapsPageState extends State<SnapsPage> {
                                               ),
                                               child: Icon(
                                                 Icons.check_rounded,
-                                                size: 12,
+                                                size: 11,
                                                 color: c.buttonFg,
                                               ),
                                             ),
@@ -292,7 +288,7 @@ class _SnapsPageState extends State<SnapsPage> {
                     const SizedBox(height: 12),
                     SizedBox(
                       height: 48,
-                      child: ElevatedButton.icon(
+                      child: ElevatedButton(
                         style: ElevatedButton.styleFrom(
                           backgroundColor: c.buttonBg,
                           foregroundColor: c.buttonFg,
@@ -307,10 +303,9 @@ class _SnapsPageState extends State<SnapsPage> {
                                 setSheetState(() => sending = true);
                                 try {
                                   final bytes = await file.readAsBytes();
-                                  final ext =
-                                      file.name.contains('.')
-                                          ? file.name.split('.').last
-                                          : 'jpg';
+                                  final ext = file.name.contains('.')
+                                      ? file.name.split('.').last
+                                      : 'jpg';
                                   final url = await chatApi.uploadImageBytes(
                                     bytes,
                                     extension: ext,
@@ -354,27 +349,24 @@ class _SnapsPageState extends State<SnapsPage> {
                                   }
                                 }
                               },
-                        icon: sending
+                        child: sending
                             ? SizedBox(
-                                width: 16,
-                                height: 16,
+                                width: 17,
+                                height: 17,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
                                   color: c.buttonFg,
                                 ),
                               )
-                            : const Icon(Icons.send_rounded, size: 18),
-                        label: Text(
-                          sending
-                              ? 'Sending...'
-                              : (selected.isEmpty
-                                  ? 'Select friends to send'
-                                  : 'Send Wisp (${selected.length})'),
-                          style: GoogleFonts.josefinSans(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
+                            : Text(
+                                selected.isEmpty
+                                    ? 'Select friends to send'
+                                    : 'Send Wisp (${selected.length})',
+                                style: GoogleFonts.josefinSans(
+                                  fontSize: 15,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
                       ),
                     ),
                   ],
@@ -407,170 +399,162 @@ class _SnapsPageState extends State<SnapsPage> {
   Widget build(BuildContext context) {
     final c = AppThemeColors.of(context);
     final myEmail = AuthService.instance.currentEmail ?? '';
+    final dividerColor = c.isDark
+        ? Colors.white.withValues(alpha: c.isAmoled ? 0.08 : 0.07)
+        : kLightBorder.withValues(alpha: 0.55);
 
     return ListView(
       physics: const BouncingScrollPhysics(
         parent: AlwaysScrollableScrollPhysics(),
       ),
-      padding: const EdgeInsets.fromLTRB(14, 14, 14, 100),
+      padding: const EdgeInsets.fromLTRB(16, 18, 16, 100),
       children: [
-        // Quick Snap composer card
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: c.surface,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(color: c.border.withValues(alpha: 0.85)),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
+        // Editorial header + compact actions
+        Row(
+          crossAxisAlignment: CrossAxisAlignment.end,
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  Container(
-                    padding: const EdgeInsets.all(8),
+                  Text(
+                    'Wisp',
+                    style: GoogleFonts.josefinSans(
+                      fontSize: 26,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: 0.4,
+                      color: c.textPrimary,
+                      height: 1.05,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    'Fleeting moments, viewed once',
+                    style: GoogleFonts.josefinSans(
+                      fontSize: 13,
+                      color: c.textSecondary,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: _TactileActionPill(
+                icon: Icons.camera_alt_rounded,
+                label: 'Camera',
+                bg: c.buttonBg,
+                fg: c.buttonFg,
+                onTap: () => _pickAndCompose(ImageSource.camera),
+              ),
+            ),
+            const SizedBox(width: 10),
+            Expanded(
+              child: _TactileActionPill(
+                icon: Icons.photo_library_outlined,
+                label: 'Gallery',
+                bg: c.surface,
+                fg: c.textPrimary,
+                borderColor: dividerColor,
+                onTap: () => _pickAndCompose(ImageSource.gallery),
+              ),
+            ),
+          ],
+        ),
+        const SizedBox(height: 22),
+
+        // Interactive filter strip
+        Row(
+          children: [
+            for (final item in const [(0, 'All'), (1, 'New'), (2, 'Sent')])
+              Padding(
+                padding: const EdgeInsets.only(right: 8),
+                child: GestureDetector(
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _filter = item.$1);
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 160),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 6,
+                    ),
                     decoration: BoxDecoration(
-                      color: c.buttonBg.withValues(alpha: c.isDark ? 0.25 : 0.14),
-                      borderRadius: BorderRadius.circular(12),
+                      color: _filter == item.$1
+                          ? c.buttonBg
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(20),
+                      border: Border.all(
+                        color: _filter == item.$1
+                            ? c.buttonBg
+                            : dividerColor,
+                      ),
                     ),
-                    child: Icon(
-                      Icons.bolt_rounded,
-                      size: 20,
-                      color: c.isDark ? Colors.white : kLightAppBar,
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          'Quick Wisp',
-                          style: GoogleFonts.josefinSans(
-                            fontSize: 16.5,
-                            fontWeight: FontWeight.w700,
-                            color: c.textPrimary,
-                          ),
-                        ),
-                        Text(
-                          'One-time moments that vanish after opening',
-                          style: GoogleFonts.josefinSans(
-                            fontSize: 12,
-                            color: c.textSecondary,
-                          ),
-                        ),
-                      ],
+                    child: Text(
+                      item.$2,
+                      style: GoogleFonts.josefinSans(
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
+                        color: _filter == item.$1
+                            ? c.buttonFg
+                            : c.textSecondary,
+                      ),
                     ),
                   ),
-                ],
+                ),
               ),
-              const SizedBox(height: 14),
-              Row(
-                children: [
-                  Expanded(
-                    child: ElevatedButton.icon(
-                      style: ElevatedButton.styleFrom(
-                        backgroundColor: c.buttonBg,
-                        foregroundColor: c.buttonFg,
-                        elevation: 0,
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      onPressed: () => _pickAndCompose(ImageSource.camera),
-                      icon: const Icon(Icons.camera_alt_rounded, size: 18),
-                      label: Text(
-                        'Camera',
-                        style: GoogleFonts.josefinSans(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: OutlinedButton.icon(
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: c.textPrimary,
-                        side: BorderSide(color: c.border),
-                        padding: const EdgeInsets.symmetric(vertical: 12),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(14),
-                        ),
-                      ),
-                      onPressed: () => _pickAndCompose(ImageSource.gallery),
-                      icon: const Icon(Icons.photo_library_outlined, size: 18),
-                      label: Text(
-                        'Gallery',
-                        style: GoogleFonts.josefinSans(
-                          fontSize: 14,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ],
-          ),
+          ],
         ),
-        const SizedBox(height: 18),
-        Text(
-          'Recent Wisps',
-          style: GoogleFonts.josefinSans(
-            fontSize: 13.5,
-            fontWeight: FontWeight.w700,
-            letterSpacing: 0.4,
-            color: c.textSecondary,
-          ),
-        ),
-        const SizedBox(height: 10),
+        const SizedBox(height: 12),
+
+        // Hairline list of wisps
         ValueListenableBuilder<List<AeraSnap>>(
           valueListenable: SnapsService.instance.snaps,
           builder: (_, allSnaps, _) {
             return ValueListenableBuilder<Set<String>>(
               valueListenable: SnapsService.instance.openedIds,
               builder: (_, opened, _) {
-                final relevant = allSnaps
-                    .where((s) =>
-                        !s.isExpired &&
-                        (s.recipientId == myEmail || s.senderId == myEmail))
-                    .toList();
+                final filtered = allSnaps.where((s) {
+                  if (s.isExpired) return false;
+                  final isIn = s.recipientId == myEmail;
+                  final isOut = s.senderId == myEmail;
+                  if (!isIn && !isOut) return false;
+                  if (_filter == 1) return isIn && !opened.contains(s.id);
+                  if (_filter == 2) return isOut;
+                  return true;
+                }).toList();
 
-                if (relevant.isEmpty) {
-                  return Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 20,
-                      vertical: 38,
-                    ),
-                    decoration: BoxDecoration(
-                      color: c.surface.withValues(alpha: 0.65),
-                      borderRadius: BorderRadius.circular(18),
-                      border: Border.all(
-                        color: c.border.withValues(alpha: 0.7),
-                      ),
-                    ),
+                if (filtered.isEmpty) {
+                  return Padding(
+                    padding: const EdgeInsets.symmetric(vertical: 48),
                     child: Column(
                       children: [
                         Icon(
-                          Icons.camera_outlined,
-                          size: 38,
-                          color: c.textSecondary.withValues(alpha: 0.65),
+                          Icons.blur_on_rounded,
+                          size: 36,
+                          color: c.textSecondary.withValues(alpha: 0.45),
                         ),
                         const SizedBox(height: 10),
                         Text(
-                          'No Wisps yet',
+                          _filter == 1
+                              ? 'All caught up'
+                              : (_filter == 2
+                                  ? 'Nothing sent yet'
+                                  : 'No Wisps yet'),
                           style: GoogleFonts.josefinSans(
-                            fontSize: 16,
+                            fontSize: 15.5,
                             fontWeight: FontWeight.w600,
-                            color: c.textPrimary,
+                            color: c.textPrimary.withValues(alpha: 0.8),
                           ),
                         ),
                         const SizedBox(height: 4),
                         Text(
-                          'Send a fleeting moment to a friend above',
+                          'Share a moment with Camera or Gallery',
                           style: GoogleFonts.josefinSans(
                             fontSize: 12.5,
                             color: c.textSecondary,
@@ -582,130 +566,146 @@ class _SnapsPageState extends State<SnapsPage> {
                 }
 
                 return Column(
-                  children: relevant.map((snap) {
-                    final isIncoming = snap.recipientId == myEmail;
-                    final isOpened = opened.contains(snap.id);
-                    final canOpen = isIncoming ? !isOpened : true;
-                    final accentColor = isIncoming
-                        ? (isOpened
-                            ? c.textSecondary
-                            : (c.isDark ? const Color(0xFFFB7185) : const Color(0xFFC2415C)))
-                        : (isOpened
-                            ? c.textSecondary
-                            : (c.isDark ? kAccent : kLightAppBar));
-
-                    final statusLabel = isIncoming
-                        ? (isOpened
-                            ? 'Opened • ${_timeAgo(snap.createdAtMs)}'
-                            : 'Tap to view • ${snap.durationSeconds}s')
-                        : (isOpened
-                            ? 'Opened • ${_timeAgo(snap.createdAtMs)}'
-                            : 'Delivered • ${_timeAgo(snap.createdAtMs)}');
-
-                    final peerName = isIncoming
-                        ? snap.senderName
-                        : _resolveContactName(snap.recipientId);
-                    final peerAvatar = isIncoming
-                        ? snap.senderAvatar
-                        : _resolveContactAvatar(snap.recipientId);
-
-                    return Container(
-                      margin: const EdgeInsets.only(bottom: 10),
-                      decoration: BoxDecoration(
-                        color: c.surface,
-                        borderRadius: BorderRadius.circular(16),
-                        border: Border.all(
-                          color: (isIncoming && !isOpened)
-                              ? accentColor.withValues(alpha: 0.55)
-                              : c.border.withValues(alpha: 0.8),
-                        ),
+                  children: [
+                    for (int i = 0; i < filtered.length; i++) ...[
+                      _buildWispRow(
+                        context,
+                        filtered[i],
+                        myEmail: myEmail,
+                        opened: opened,
                       ),
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 4,
+                      if (i < filtered.length - 1)
+                        Divider(
+                          height: 1,
+                          indent: 62,
+                          color: dividerColor,
                         ),
-                        leading: Container(
-                          padding: const EdgeInsets.all(2),
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(14),
-                            border: Border.all(
-                              color: (isIncoming && !isOpened)
-                                  ? accentColor
-                                  : Colors.transparent,
-                              width: 2,
-                            ),
-                          ),
-                          child: UserAvatar(
-                            imageUrl: peerAvatar,
-                            size: 42,
-                            borderRadius: 11,
-                          ),
-                        ),
-                        title: Text(
-                          peerName,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: GoogleFonts.josefinSans(
-                            fontSize: 15,
-                            fontWeight: FontWeight.w700,
-                            color: c.textPrimary,
-                          ),
-                        ),
-                        subtitle: Row(
-                          children: [
-                            Icon(
-                              isIncoming
-                                  ? (isOpened
-                                      ? Icons.check_box_outline_blank_rounded
-                                      : Icons.square_rounded)
-                                  : (isOpened
-                                      ? Icons.send_outlined
-                                      : Icons.send_rounded),
-                              size: 11,
-                              color: accentColor,
-                            ),
-                            const SizedBox(width: 5),
-                            Expanded(
-                              child: Text(
-                                statusLabel,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: GoogleFonts.exo2(
-                                  fontSize: 11.5,
-                                  fontWeight: (isIncoming && !isOpened)
-                                      ? FontWeight.w600
-                                      : FontWeight.w400,
-                                  color: accentColor,
-                                ),
-                              ),
-                            ),
-                          ],
-                        ),
-                        trailing: canOpen
-                            ? Icon(
-                                isIncoming
-                                    ? Icons.visibility_rounded
-                                    : Icons.chevron_right_rounded,
-                                size: 20,
-                                color: accentColor,
-                              )
-                            : null,
-                        onTap: canOpen
-                            ? () => _openSnapViewer(
-                                  snap,
-                                  isIncoming: isIncoming,
-                                )
-                            : null,
-                      ),
-                    );
-                  }).toList(),
+                    ],
+                  ],
                 );
               },
             );
           },
         ),
       ],
+    );
+  }
+
+  Widget _buildWispRow(
+    BuildContext context,
+    AeraSnap snap, {
+    required String myEmail,
+    required Set<String> opened,
+  }) {
+    final c = AppThemeColors.of(context);
+    final isIncoming = snap.recipientId == myEmail;
+    final isOpened = opened.contains(snap.id);
+    final canOpen = isIncoming ? !isOpened : true;
+    final peerName = isIncoming
+        ? snap.senderName
+        : _resolveContactName(snap.recipientId);
+    final peerAvatar = isIncoming
+        ? snap.senderAvatar
+        : _resolveContactAvatar(snap.recipientId);
+
+    final highlightColor = c.isDark
+        ? const Color(0xFFFB7185)
+        : const Color(0xFFB5455E);
+    final isFresh = isIncoming && !isOpened;
+    final statusColor = isFresh ? highlightColor : c.textSecondary;
+
+    final statusText = isIncoming
+        ? (isOpened
+            ? 'Opened · ${_timeAgo(snap.createdAtMs)}'
+            : 'Tap to view · ${snap.durationSeconds}s')
+        : (isOpened
+            ? 'Opened · ${_timeAgo(snap.createdAtMs)}'
+            : 'Sent · ${_timeAgo(snap.createdAtMs)}');
+
+    return Material(
+      color: Colors.transparent,
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: canOpen
+            ? () => _openSnapViewer(snap, isIncoming: isIncoming)
+            : null,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 11, horizontal: 4),
+          child: Row(
+            children: [
+              Container(
+                padding: const EdgeInsets.all(2),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(15),
+                  border: Border.all(
+                    color: isFresh ? highlightColor : Colors.transparent,
+                    width: 2,
+                  ),
+                ),
+                child: UserAvatar(
+                  imageUrl: peerAvatar,
+                  size: 44,
+                  borderRadius: 12,
+                ),
+              ),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      peerName,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.josefinSans(
+                        fontSize: 15.5,
+                        fontWeight: isFresh ? FontWeight.w700 : FontWeight.w600,
+                        color: c.textPrimary,
+                      ),
+                    ),
+                    const SizedBox(height: 2),
+                    Text(
+                      statusText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: GoogleFonts.exo2(
+                        fontSize: 12,
+                        fontWeight: isFresh ? FontWeight.w600 : FontWeight.w400,
+                        color: statusColor,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              if (isFresh)
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 11,
+                    vertical: 5,
+                  ),
+                  decoration: BoxDecoration(
+                    color: highlightColor,
+                    borderRadius: BorderRadius.circular(16),
+                  ),
+                  child: Text(
+                    'View',
+                    style: GoogleFonts.josefinSans(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                )
+              else if (canOpen)
+                Icon(
+                  Icons.chevron_right_rounded,
+                  size: 19,
+                  color: c.textSecondary.withValues(alpha: 0.6),
+                ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -730,6 +730,61 @@ class _SnapsPageState extends State<SnapsPage> {
       }
     }
     return '';
+  }
+}
+
+class _TactileActionPill extends StatelessWidget {
+  final IconData icon;
+  final String label;
+  final Color bg;
+  final Color fg;
+  final Color? borderColor;
+  final VoidCallback onTap;
+
+  const _TactileActionPill({
+    required this.icon,
+    required this.label,
+    required this.bg,
+    required this.fg,
+    required this.onTap,
+    this.borderColor,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: bg,
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () {
+          HapticFeedback.selectionClick();
+          onTap();
+        },
+        child: Container(
+          height: 46,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: borderColor != null ? Border.all(color: borderColor!) : null,
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 18, color: fg),
+              const SizedBox(width: 8),
+              Text(
+                label,
+                style: GoogleFonts.josefinSans(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w700,
+                  color: fg,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
   }
 }
 
@@ -791,7 +846,7 @@ class _SnapViewerPageState extends State<_SnapViewerPage>
                         borderRadius: BorderRadius.circular(4),
                         child: LinearProgressIndicator(
                           value: 1.0 - _controller.value,
-                          minHeight: 3.5,
+                          minHeight: 3,
                           backgroundColor: Colors.white24,
                           valueColor: const AlwaysStoppedAnimation<Color>(
                             Colors.white,
@@ -839,7 +894,7 @@ class _SnapViewerPageState extends State<_SnapViewerPage>
                           vertical: 10,
                         ),
                         decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.58),
+                          color: Colors.black.withValues(alpha: 0.56),
                           borderRadius: BorderRadius.circular(14),
                         ),
                         child: Text(

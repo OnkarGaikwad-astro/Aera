@@ -1921,7 +1921,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                 ),
               ),
               _BottomNavItem(
-                label: 'Notes',
+                label: 'Loom',
                 icon: Icons.auto_stories_outlined,
                 activeIcon: Icons.auto_stories_rounded,
                 selected: _tabIndex == 2,
