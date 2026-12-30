@@ -595,12 +595,26 @@ class _NotesStoriesPageState extends State<NotesStoriesPage> {
         ValueListenableBuilder<List<AeraStory>>(
           valueListenable: StoriesService.instance.stories,
           builder: (_, list, _) {
-            final active = list.where((s) => !s.isExpired).toList();
+            return ValueListenableBuilder<Set<String>>(
+              valueListenable: StoriesService.instance.viewedIds,
+              builder: (_, viewed, _) {
+            // Group active stories by userId so each person gets exactly 1 card.
+            // Lists are kept newest-first for preview; opened chronologically.
+            final byUser = <String, List<AeraStory>>{};
+            for (final s in list) {
+              if (s.isExpired) continue;
+              byUser.putIfAbsent(s.userId, () => []).add(s);
+            }
+            final groups = byUser.values.toList()
+              ..sort(
+                (a, b) => b.first.createdAtMs.compareTo(a.first.createdAtMs),
+              );
+
             return SizedBox(
               height: 152,
               child: ListView.separated(
                 scrollDirection: Axis.horizontal,
-                itemCount: active.length + 1,
+                itemCount: groups.length + 1,
                 separatorBuilder: (_, _) => const SizedBox(width: 10),
                 itemBuilder: (_, idx) {
                   if (idx == 0) {
@@ -663,10 +677,18 @@ class _NotesStoriesPageState extends State<NotesStoriesPage> {
                     );
                   }
 
-                  final st = active[idx - 1];
+                  final userStories = groups[idx - 1];
+                  final st = userStories.first; // latest story as card cover
+                  final chronological = userStories.reversed.toList();
+                  final firstUnviewed =
+                      chronological.indexWhere((s) => !viewed.contains(s.id));
+                  final hasUnviewed = firstUnviewed != -1;
                   final grad = _storyGradients[st.paletteIndex];
                   return GestureDetector(
-                    onTap: () => _openStoryViewer(active, idx - 1),
+                    onTap: () => _openStoryViewer(
+                      chronological,
+                      hasUnviewed ? firstUnviewed : 0,
+                    ),
                     child: Container(
                       width: 102,
                       clipBehavior: Clip.antiAlias,
@@ -703,10 +725,50 @@ class _NotesStoriesPageState extends State<NotesStoriesPage> {
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                UserAvatar(
-                                  imageUrl: st.avatarUrl,
-                                  size: 28,
-                                  borderRadius: 9,
+                                Row(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Container(
+                                      padding: const EdgeInsets.all(1.6),
+                                      decoration: BoxDecoration(
+                                        borderRadius: BorderRadius.circular(10),
+                                        border: Border.all(
+                                          color: hasUnviewed
+                                              ? Colors.white
+                                              : Colors.white38,
+                                          width: hasUnviewed ? 1.8 : 1.0,
+                                        ),
+                                      ),
+                                      child: UserAvatar(
+                                        imageUrl: st.avatarUrl,
+                                        size: 26,
+                                        borderRadius: 8,
+                                      ),
+                                    ),
+                                    const Spacer(),
+                                    if (userStories.length > 1)
+                                      Container(
+                                        padding: const EdgeInsets.symmetric(
+                                          horizontal: 6,
+                                          vertical: 2,
+                                        ),
+                                        decoration: BoxDecoration(
+                                          color: Colors.black.withValues(
+                                            alpha: 0.52,
+                                          ),
+                                          borderRadius:
+                                              BorderRadius.circular(10),
+                                        ),
+                                        child: Text(
+                                          '${userStories.length}',
+                                          style: GoogleFonts.exo2(
+                                            color: Colors.white,
+                                            fontSize: 10.5,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                        ),
+                                      ),
+                                  ],
                                 ),
                                 const Spacer(),
                                 if (!st.isPhoto && st.text.isNotEmpty) ...[
@@ -741,6 +803,8 @@ class _NotesStoriesPageState extends State<NotesStoriesPage> {
                   );
                 },
               ),
+            );
+              },
             );
           },
         ),
