@@ -29,6 +29,7 @@ import 'package:aera/widgets/home/aera_notes_strip.dart';
 import 'package:aera/widgets/local_image_preview.dart';
 import 'package:aera/widgets/snapchat_refresh.dart';
 import 'package:aera/widgets/user_avatar.dart';
+import 'package:flutter/cupertino.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -1852,15 +1853,15 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
     final c = AppThemeColors.of(context);
     final myEmail = AuthService.instance.currentEmail ?? '';
     final navBg = c.isDark
-        ? (c.isAmoled ? const Color(0xFF060606) : const Color(0xFF0C152B))
+        ? (c.isAmoled ? const Color(0xFF000000) : const Color(0xFF0B1326))
         : const Color(0xFFF6F0E4);
     final activeColor = c.isDark
         ? (c.isAmoled ? Colors.white : kAccent)
         : kLightAppBar;
-    final inactiveColor = c.textSecondary.withValues(alpha: 0.72);
-    final pillColor = c.isDark
-        ? activeColor.withValues(alpha: c.isAmoled ? 0.16 : 0.2)
-        : kLightAppBar.withValues(alpha: 0.14);
+    final inactiveColor = c.textSecondary.withValues(alpha: c.isDark ? 0.62 : 0.68);
+    final dotColor = c.isDark
+        ? const Color(0xFFFB7185)
+        : const Color(0xFFB5455E);
 
     return Container(
       decoration: BoxDecoration(
@@ -1868,26 +1869,26 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
         border: Border(
           top: BorderSide(
             color: c.isDark
-                ? Colors.white.withValues(alpha: c.isAmoled ? 0.08 : 0.07)
-                : kLightBorder.withValues(alpha: 0.75),
-            width: 0.8,
+                ? Colors.white.withValues(alpha: c.isAmoled ? 0.09 : 0.07)
+                : kLightBorder.withValues(alpha: 0.7),
+            width: 0.6,
           ),
         ),
       ),
       child: SafeArea(
         top: false,
         child: SizedBox(
-          height: 62,
+          height: 56,
           child: Row(
             children: [
               _BottomNavItem(
                 label: 'Chats',
-                icon: Icons.chat_bubble_outline_rounded,
-                activeIcon: Icons.chat_bubble_rounded,
+                icon: CupertinoIcons.chat_bubble_2,
+                activeIcon: CupertinoIcons.chat_bubble_2_fill,
                 selected: _tabIndex == 0,
                 activeColor: activeColor,
                 inactiveColor: inactiveColor,
-                pillColor: pillColor,
+                dotColor: dotColor,
                 onTap: () {
                   HapticFeedback.selectionClick();
                   setState(() => _tabIndex = 0);
@@ -1902,13 +1903,13 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                         SnapsService.instance.unopenedCountFor(myEmail);
                     return _BottomNavItem(
                       label: 'Wisp',
-                      icon: Icons.camera_alt_outlined,
-                      activeIcon: Icons.camera_alt_rounded,
+                      icon: Icons.motion_photos_on_outlined,
+                      activeIcon: Icons.motion_photos_on_rounded,
                       selected: _tabIndex == 1,
                       badgeCount: unopened,
                       activeColor: activeColor,
                       inactiveColor: inactiveColor,
-                      pillColor: pillColor,
+                      dotColor: dotColor,
                       onTap: () {
                         HapticFeedback.selectionClick();
                         setState(() {
@@ -1922,12 +1923,12 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
               ),
               _BottomNavItem(
                 label: 'Loom',
-                icon: Icons.auto_stories_outlined,
-                activeIcon: Icons.auto_stories_rounded,
+                icon: CupertinoIcons.rectangle_stack,
+                activeIcon: CupertinoIcons.rectangle_stack_fill,
                 selected: _tabIndex == 2,
                 activeColor: activeColor,
                 inactiveColor: inactiveColor,
-                pillColor: pillColor,
+                dotColor: dotColor,
                 onTap: () {
                   HapticFeedback.selectionClick();
                   setState(() {
@@ -2036,7 +2037,7 @@ class _BottomNavItem extends StatelessWidget {
   final int badgeCount;
   final Color activeColor;
   final Color inactiveColor;
-  final Color pillColor;
+  final Color dotColor;
   final VoidCallback onTap;
 
   const _BottomNavItem({
@@ -2046,7 +2047,7 @@ class _BottomNavItem extends StatelessWidget {
     required this.selected,
     required this.activeColor,
     required this.inactiveColor,
-    required this.pillColor,
+    required this.dotColor,
     required this.onTap,
     this.badgeCount = 0,
   });
@@ -2055,56 +2056,61 @@ class _BottomNavItem extends StatelessWidget {
   Widget build(BuildContext context) {
     final fg = selected ? activeColor : inactiveColor;
     return Expanded(
-      child: InkWell(
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
         onTap: onTap,
-        borderRadius: BorderRadius.circular(14),
         child: Column(
-          mainAxisAlignment: MainAxisAlignment.center,
           children: [
+            AnimatedContainer(
+              duration: const Duration(milliseconds: 200),
+              curve: Curves.easeOutCubic,
+              height: 2.5,
+              width: selected ? 22 : 0,
+              decoration: BoxDecoration(
+                color: activeColor,
+                borderRadius: BorderRadius.circular(2),
+              ),
+            ),
+            const Spacer(),
             Stack(
               clipBehavior: Clip.none,
               children: [
-                AnimatedContainer(
-                  duration: const Duration(milliseconds: 180),
+                AnimatedScale(
+                  scale: selected ? 1.06 : 1.0,
+                  duration: const Duration(milliseconds: 160),
                   curve: Curves.easeOutCubic,
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 18,
-                    vertical: 4,
-                  ),
-                  decoration: BoxDecoration(
-                    color: selected ? pillColor : Colors.transparent,
-                    borderRadius: BorderRadius.circular(14),
-                  ),
                   child: Icon(
                     selected ? activeIcon : icon,
-                    size: 22,
+                    size: 21,
                     color: fg,
                   ),
                 ),
                 if (badgeCount > 0)
                   Positioned(
-                    right: 10,
-                    top: 1,
+                    right: -4,
+                    top: -2,
                     child: Container(
-                      width: 8,
-                      height: 8,
-                      decoration: const BoxDecoration(
-                        color: Color(0xFFFB7185),
+                      width: 6.5,
+                      height: 6.5,
+                      decoration: BoxDecoration(
+                        color: dotColor,
                         shape: BoxShape.circle,
                       ),
                     ),
                   ),
               ],
             ),
-            const SizedBox(height: 3),
+            const SizedBox(height: 3.5),
             Text(
               label,
               style: GoogleFonts.josefinSans(
-                fontSize: 11.5,
+                fontSize: 11,
+                letterSpacing: selected ? 0.35 : 0.15,
                 fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
                 color: fg,
               ),
             ),
+            const SizedBox(height: 6),
           ],
         ),
       ),
