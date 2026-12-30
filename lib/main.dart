@@ -10,6 +10,8 @@ import 'package:aera/core/services/notification_service.dart';
 import 'package:aera/core/services/pinned_message_service.dart';
 import 'package:aera/core/services/scheduled_message_service.dart';
 import 'package:aera/core/services/share_intent_service.dart';
+import 'package:aera/core/services/snaps_service.dart';
+import 'package:aera/core/services/stories_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
 import 'package:aera/core/services/vanish_service.dart';
@@ -49,6 +51,8 @@ Future<void> main() async {
   ReactionService.instance.loadFromCache();
   PinnedMessageService.instance.loadFromCache();
   NotesService.instance.loadFromCache();
+  SnapsService.instance.loadFromCache();
+  StoriesService.instance.loadFromCache();
 
   await Firebase.initializeApp(options: DefaultFirebaseOptions.currentPlatform);
   await NotificationService.instance.initialize();

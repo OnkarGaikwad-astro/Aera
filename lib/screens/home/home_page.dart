@@ -7,6 +7,8 @@ import 'package:aera/core/services/auth_service.dart';
 import 'package:aera/core/services/call_service.dart';
 import 'package:aera/core/services/notes_service.dart';
 import 'package:aera/core/services/share_intent_service.dart';
+import 'package:aera/core/services/snaps_service.dart';
+import 'package:aera/core/services/stories_service.dart';
 import 'package:aera/core/services/supabase_chat_api.dart';
 import 'package:aera/core/services/sync_queue_service.dart';
 import 'package:aera/core/utils/message_parser.dart';
@@ -15,6 +17,8 @@ import 'package:aera/screens/chat/chat_page.dart';
 import 'package:aera/screens/chat/chatbot_page.dart';
 import 'package:aera/screens/chat/group_chat_page.dart';
 import 'package:aera/screens/contacts/add_contact_page.dart';
+import 'package:aera/screens/home/tabs/notes_stories_page.dart';
+import 'package:aera/screens/home/tabs/snaps_page.dart';
 import 'package:aera/screens/home/widgets/contact_tile.dart';
 import 'package:aera/screens/home/widgets/home_drawer.dart';
 import 'package:aera/screens/settings/about_developer_page.dart';
@@ -55,6 +59,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
   bool _semanticSearched = false;
   List<Map<String, dynamic>> _semanticResults = const [];
   int _filterIndex = 0; // 0: All, 1: Unread, 2: Groups
+  int _tabIndex = 0; // 0: Chats, 1: Snaps, 2: Notes & Stories
   Map<String, dynamic>? _selectedWebContact;
   bool _selectedWebChatbot = false;
 
@@ -78,6 +83,8 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
 
     _initializeHome();
     NotesService.instance.subscribe();
+    SnapsService.instance.subscribe();
+    StoriesService.instance.subscribe();
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (!mounted) return;
       final mq = MediaQuery.of(context);
@@ -1065,27 +1072,30 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
       drawerEnableOpenDragGesture: false,
       drawerEdgeDragWidth: 200,
       drawer: HomeDrawer(toggleTheme: widget.toggleTheme),
-      floatingActionButton: FloatingActionButton(
-        heroTag: 'home_add_fab',
-        elevation: 4,
-        backgroundColor: isDark
-            ? (AppState.instance.amoledMode.value
-                ? kAmoledButtonBg
-                : kSentMessage)
-            : kLightAppBar,
-        foregroundColor: isDark ? Colors.white : const Color(0xFFFAF6F0),
-        shape: RoundedRectangleBorder(
-          borderRadius: BorderRadius.circular(16),
-        ),
-        onPressed: () {
-          HapticFeedback.selectionClick();
-          Navigator.push(
-            context,
-            MaterialPageRoute(builder: (_) => const AddContactPage()),
-          );
-        },
-        child: const Icon(Icons.person_add_alt_1_rounded, size: 23),
-      ),
+      floatingActionButton: _tabIndex == 0
+          ? FloatingActionButton(
+              heroTag: 'home_add_fab',
+              elevation: 4,
+              backgroundColor: isDark
+                  ? (AppState.instance.amoledMode.value
+                      ? kAmoledButtonBg
+                      : kSentMessage)
+                  : kLightAppBar,
+              foregroundColor: isDark ? Colors.white : const Color(0xFFFAF6F0),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(16),
+              ),
+              onPressed: () {
+                HapticFeedback.selectionClick();
+                Navigator.push(
+                  context,
+                  MaterialPageRoute(builder: (_) => const AddContactPage()),
+                );
+              },
+              child: const Icon(Icons.person_add_alt_1_rounded, size: 23),
+            )
+          : null,
+      bottomNavigationBar: _buildBottomNav(context),
       appBar: AppBar(
         leading: Center(
           child: Tooltip(
@@ -1302,8 +1312,17 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
               builder: (_, contactsData, _) {
           final count = contactsData['contact_count'] as int?;
           final list = contactsData['contacts'];
+          final contactsList = list is List
+              ? list
+                  .whereType<Map>()
+                  .map((e) => Map<String, dynamic>.from(e))
+                  .toList()
+              : <Map<String, dynamic>>[];
 
-          return SnapchatStyleRefresh(
+          return IndexedStack(
+            index: _tabIndex,
+            children: [
+              SnapchatStyleRefresh(
             onRefresh: _onRefresh,
             child: AnimatedSwitcher(
               duration: const Duration(milliseconds: 220),
@@ -1800,6 +1819,10 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                         },
                       ),
             ),
+          ),
+              SnapsPage(contacts: contactsList),
+              NotesStoriesPage(contacts: contactsList),
+            ],
           );
         },
       ),
@@ -1818,10 +1841,105 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
         VerticalDivider(
           width: 1,
           thickness: 1,
-          color: isDark ? kInputBorder : const Color(0xFFD6DFEE),
+          color: AppThemeColors.of(context).border,
         ),
         Expanded(child: _buildWebDetailPane(isDark)),
       ],
+    );
+  }
+
+  Widget _buildBottomNav(BuildContext context) {
+    final c = AppThemeColors.of(context);
+    final myEmail = AuthService.instance.currentEmail ?? '';
+    final navBg = c.isDark
+        ? (c.isAmoled ? const Color(0xFF060606) : const Color(0xFF0C152B))
+        : const Color(0xFFF6F0E4);
+    final activeColor = c.isDark
+        ? (c.isAmoled ? Colors.white : kAccent)
+        : kLightAppBar;
+    final inactiveColor = c.textSecondary.withValues(alpha: 0.72);
+    final pillColor = c.isDark
+        ? activeColor.withValues(alpha: c.isAmoled ? 0.16 : 0.2)
+        : kLightAppBar.withValues(alpha: 0.14);
+
+    return Container(
+      decoration: BoxDecoration(
+        color: navBg,
+        border: Border(
+          top: BorderSide(
+            color: c.isDark
+                ? Colors.white.withValues(alpha: c.isAmoled ? 0.08 : 0.07)
+                : kLightBorder.withValues(alpha: 0.75),
+            width: 0.8,
+          ),
+        ),
+      ),
+      child: SafeArea(
+        top: false,
+        child: SizedBox(
+          height: 62,
+          child: Row(
+            children: [
+              _BottomNavItem(
+                label: 'Chats',
+                icon: Icons.chat_bubble_outline_rounded,
+                activeIcon: Icons.chat_bubble_rounded,
+                selected: _tabIndex == 0,
+                activeColor: activeColor,
+                inactiveColor: inactiveColor,
+                pillColor: pillColor,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _tabIndex = 0);
+                },
+              ),
+              ValueListenableBuilder<List<AeraSnap>>(
+                valueListenable: SnapsService.instance.snaps,
+                builder: (_, _, _) => ValueListenableBuilder<Set<String>>(
+                  valueListenable: SnapsService.instance.openedIds,
+                  builder: (_, _, _) {
+                    final unopened =
+                        SnapsService.instance.unopenedCountFor(myEmail);
+                    return _BottomNavItem(
+                      label: 'Wisp',
+                      icon: Icons.camera_alt_outlined,
+                      activeIcon: Icons.camera_alt_rounded,
+                      selected: _tabIndex == 1,
+                      badgeCount: unopened,
+                      activeColor: activeColor,
+                      inactiveColor: inactiveColor,
+                      pillColor: pillColor,
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() {
+                          _showSearch = false;
+                          _tabIndex = 1;
+                        });
+                      },
+                    );
+                  },
+                ),
+              ),
+              _BottomNavItem(
+                label: 'Notes',
+                icon: Icons.auto_stories_outlined,
+                activeIcon: Icons.auto_stories_rounded,
+                selected: _tabIndex == 2,
+                activeColor: activeColor,
+                inactiveColor: inactiveColor,
+                pillColor: pillColor,
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() {
+                    _showSearch = false;
+                    _tabIndex = 2;
+                  });
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 
@@ -1849,7 +1967,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
 
     final c = AppThemeColors.of(context);
     return Scaffold(
-      backgroundColor: isDark ? kBackground : const Color(0xFFEEF3FA),
+      backgroundColor: c.background,
       body: Center(
         child: Column(
           mainAxisSize: MainAxisSize.min,
@@ -1879,8 +1997,8 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                 });
               },
               style: FilledButton.styleFrom(
-                backgroundColor: isDark ? kSentMessage : kPrimaryVariant,
-                foregroundColor: Colors.white,
+                backgroundColor: c.buttonBg,
+                foregroundColor: c.buttonFg,
                 padding: const EdgeInsets.symmetric(
                   horizontal: 20,
                   vertical: 12,
@@ -1893,7 +2011,7 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                 'assets/images/ai.png',
                 width: 20,
                 height: 20,
-                color: Colors.white,
+                color: c.buttonFg,
               ),
               label: Text(
                 'Open Aurex AI',
@@ -1901,6 +2019,90 @@ class _MyHomePageState extends State<MyHomePage> with WidgetsBindingObserver {
                   fontSize: 14.5,
                   fontWeight: FontWeight.w600,
                 ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _BottomNavItem extends StatelessWidget {
+  final String label;
+  final IconData icon;
+  final IconData activeIcon;
+  final bool selected;
+  final int badgeCount;
+  final Color activeColor;
+  final Color inactiveColor;
+  final Color pillColor;
+  final VoidCallback onTap;
+
+  const _BottomNavItem({
+    required this.label,
+    required this.icon,
+    required this.activeIcon,
+    required this.selected,
+    required this.activeColor,
+    required this.inactiveColor,
+    required this.pillColor,
+    required this.onTap,
+    this.badgeCount = 0,
+  });
+
+  @override
+  Widget build(BuildContext context) {
+    final fg = selected ? activeColor : inactiveColor;
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(14),
+        child: Column(
+          mainAxisAlignment: MainAxisAlignment.center,
+          children: [
+            Stack(
+              clipBehavior: Clip.none,
+              children: [
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 180),
+                  curve: Curves.easeOutCubic,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 18,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: selected ? pillColor : Colors.transparent,
+                    borderRadius: BorderRadius.circular(14),
+                  ),
+                  child: Icon(
+                    selected ? activeIcon : icon,
+                    size: 22,
+                    color: fg,
+                  ),
+                ),
+                if (badgeCount > 0)
+                  Positioned(
+                    right: 10,
+                    top: 1,
+                    child: Container(
+                      width: 8,
+                      height: 8,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFFFB7185),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+            const SizedBox(height: 3),
+            Text(
+              label,
+              style: GoogleFonts.josefinSans(
+                fontSize: 11.5,
+                fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                color: fg,
               ),
             ),
           ],
